@@ -4,3 +4,9 @@ target
 src-tauri/target
 .env
 .DS_Store
+*.sqlite3*
+database/Vardhana-data.zip
+database/__pycache__/
+.qa/*.log
+.qa/sql-*.txt
+*.xlsx

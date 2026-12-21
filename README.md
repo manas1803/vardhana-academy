@@ -5,7 +5,7 @@ Cross-platform offline-first desktop application for Windows and Linux.
 ## Stack
 - Tauri 2 + Rust
 - React + TypeScript + Vite
-- SQLite planned for local persistence
+- Bundled SQLite for desktop persistence. See [database setup and transfer](database/README.md).
 
 ## Prerequisites
 Install Node.js LTS, Rust, and the platform-specific Tauri prerequisites: https://v2.tauri.app/start/prerequisites/
@@ -33,4 +33,27 @@ MSVC toolchain, and Microsoft C++ Build Tools with **Desktop development with
 C++** installed. Then run `npm install` and `npm run tauri build`.
 
 ## Current status
-This is the initial UI foundation. Dashboard figures and member records are illustrative demo data. The add-member form currently stores data in React memory only; SQLite persistence, authentication, financial workflows, migration, backups and remaining modules are not yet implemented.
+The desktop app opens the per-user SQLite workspace at startup. An empty installation initializes from its existing WebView records when present. The browser preview uses a separate IndexedDB workspace.
+
+## V1.1 local trial
+
+Create the first administrator on launch. Under Administration, complete Company profile, set the GST rate, add an active course with sessions, and register an instructor. Fees exclude GST. Discounts are rupee amounts. Daily sales includes editable sample services.
+
+Use Enquiries → Convert → Save member and enroll. For families, enter the same number in Add member and select an enquiry. Receipts → View QR opens the combined printable receipt and card. WhatsApp opens a text draft. Send the printed PDF separately if the QR is needed. Attendance accepts a keyboard-style scanner or MID.
+
+Desktop development and release builds share the same local SQLite file under the current Windows account. Close the app before copying the file. Roles restrict the UI only. Protect the unencrypted file and backups using Windows account permissions and encrypted storage.
+
+## Edge smoke test
+
+Build with npm run build, then run npm run preview -- --port 5188 --strictPort. In a second terminal run npm ci --prefix .qa and node .qa/test.cjs. The test uses a fresh Edge profile and suppresses printing.
+
+## Workspace workflow
+
+1. Use Overview to open due enquiries, renewals, outstanding balances and today's attendance. A renewal appears when the latest membership ends within seven days or runs out of sessions.
+2. In Enquiries, set the next follow-up date. Edit the record to append dated notes. Convert it directly or use Add member and choose a matching enquiry by phone.
+3. Add member opens the combined enrollment form. Save member and enroll records the profile, enquiry conversion and receipt together. To defer enrollment, select Save member only and enroll later. When setup is incomplete, Save member is available by default. Use Members → Enroll to enroll an existing member.
+4. Enrollment calculates the inclusive end date, GST and balance. For a partial payment, enter the agreed next payment date. Renewal defaults to the day after the existing end date if sessions remain.
+5. In Attendance, use a camera, keyboard scanner, or MID. Select a date first to backfill. One visit per member per day is allowed. Deleting a visit restores the session.
+6. Instructor report shows current assignments and a separate attendance period. New visits keep their original instructor and slot after reassignment. Older visits without these fields use the receipt assignment available at upgrade or first edit.
+
+The smoke test uses an isolated browser profile and a simulated camera fed the receipt QR image. It does not test physical devices or send WhatsApp messages.

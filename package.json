@@ -10,17 +10,21 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@tauri-apps/plugin-opener": "^2.7.3",
     "@vitejs/plugin-react": "latest",
-    "vite": "latest",
-    "typescript": "latest",
+    "idb-keyval": "^6.3.0",
+    "jsqr": "^1.4.0",
+    "lucide-react": "^0.468.0",
+    "qrcode.react": "^4.2.0",
     "react": "latest",
     "react-dom": "latest",
-    "lucide-react": "^0.468.0",
-    "recharts": "^2.15.0"
+    "recharts": "^2.15.0",
+    "typescript": "latest",
+    "vite": "latest"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.0.0",
     "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/cli": "^2.0.0",
     "@types/react": "latest",
     "@types/react-dom": "latest"
   }

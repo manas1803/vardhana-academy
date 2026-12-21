@@ -1,0 +1,37 @@
+# Vardhana Academy • Local database
+
+## On this computer
+
+Open Vardhana and sign in with the existing account. Overview → Imported snapshot shows the historical balances. Attendance and Instructor report default to today. Select dates between 18 February and 20 December 2026 to see the supplied history. The original spreadsheets are unchanged.
+
+The live file is `%LOCALAPPDATA%\com.vardhana.academy\academy.sqlite3`. Desktop builds share this file under the same Windows account. Only open one copy at a time. The web preview is isolated. The database is unencrypted and includes contact details and historical source values. Limit access and transfer using encrypted storage. Keep a separate backup before upgrades.
+
+## Install on a new Windows x64 computer
+
+For a first installation from the supplied exports, extract Vardhana-data.zip. Run Prepare-database.cmd once, then run the separate Windows installer and create the first administrator. This utility copies the snapshot without replacing an existing database. For a live transfer or manual installation, follow the steps below.
+
+1. Choose **one** source. The enclosed `Vardhana.sqlite3` is a snapshot of the four exports, without logins. To move the live workspace with its current logins and later changes, close Vardhana and copy the live file instead.
+2. Before opening Vardhana on the destination, open File Explorer and type `%LOCALAPPDATA%`. Create the folder `com.vardhana.academy` if missing. Copy the chosen file there with the exact name `academy.sqlite3`. Enable file extensions to check the name. If a database already exists, stop and back it up. Do not overwrite it or combine files manually.
+3. Run the new Vardhana Windows installer. SQLite is bundled. No server, Python, or Excel installation is needed.
+4. Open Vardhana. For the snapshot, create the first administrator with ID AD100. For a live copy, sign in with the existing account. Confirm Members shows 1,797 records for the supplied snapshot. For a completely empty academy, skip copying the database before first launch.
+
+Copying a database is a point-in-time transfer. Different computers do not synchronize. If the app was interrupted during a save, reopen it and close normally before taking a backup. Do not copy a live file with a pending journal.
+
+## Source coverage and interpretation
+
+| Workbook | Data rows | Handling |
+| --- | ---: | --- |
+| ActiveDeactiveMember.xlsx | 179 | All marked active in the report. One phone value of zero treated as missing. One balance of ₹4,000 retained separately. |
+| EnrollmentDetails.xlsx | 2 | Receipts 2840 and 2841, 14 sessions each with 13 left. Payment total ₹9,000. |
+| BalancePayment.xlsx | 7 | ₹15,500 paid. Original enrollment receipts absent. No inferred outstanding amounts. |
+| AttendenceDetails.xlsx | 18,169 | All visits retained including check-in times and 782 available check-out times. |
+
+There are 1,797 distinct member IDs, 183 usable contact numbers, 8 instructors, and 1 documented course. The next MID is 2188 and next receipt is 2842. Members are matched by ID. The member report takes priority over enrollment and payment names, followed by the latest attendance spelling. The stored source values remain available for review. Phone numbers use +91. Image paths are source references, not transferred images.
+
+The attendance column marked Course ID contains 1,888 values. Only two records match the supplied enrollment receipt, member, period, instructor and session count. The remaining 18,167 visits have a null receipt and retain their source reference. They do not reduce future session allowances. Obtain the complete historical enrollment export to reconcile remaining sessions, active memberships and balances. One source reference appears against more than one member. Do not join on that field alone.
+
+## Technical notes
+
+[View the relationship diagram](relationships.svg) and [SQLite DDL](schema.sql). Application tables retain the original app record as JSON with indexed, generated relational columns. Foreign keys and unique constraints check relationships and daily attendance. The payments view expands receipt installments and combines them with historical payments in integer paise. For reporting, check origin and cancellation. The workspace row tracks counters and revision. Desktop saves use transactions and reject stale revisions. The source archive includes file hashes, headers and nonempty cell values by original Excel row number.
+
+The import script targets these four specific Sheet1 layouts and checks expected coverage. It is not a generic Excel importer. From the project root with Python 3.12, use `python database/import_academy.py <workbook-folder> <new-output.sqlite3>` to reconstruct a separate snapshot. The script refuses existing outputs. The snapshot contains no administrator credentials. Never commit personal databases to version control.

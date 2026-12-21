@@ -1,52 +1,1978 @@
-import { useMemo, useState } from 'react';
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, CreditCard, LayoutDashboard, LifeBuoy, Menu, MoreHorizontal, Plus, Search, Settings, ShieldCheck, Users, Waves, UserRoundPlus, Wallet, Clock3, Download, Filter, Sparkles, X } from 'lucide-react';
+import Scanner from "./Scanner";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { useState, useEffect, useRef, type ReactNode } from "react";
+import { get, update } from "idb-keyval";
+import { QRCodeSVG } from "qrcode.react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Waves } from "lucide-react";
+import "./academy.css";
 
-type Member = { id: string; name: string; email: string; plan: string; status: 'Active'|'Expiring'|'Inactive'; joined: string };
-const initialMembers: Member[] = [
- {id:'VA-1048',name:'Aarav Mehta',email:'aarav.m@example.com',plan:'Advanced · 3 months',status:'Active',joined:'12 Dec 2026'},
- {id:'VA-1047',name:'Ananya Shah',email:'ananya.s@example.com',plan:'Beginner · 1 month',status:'Expiring',joined:'10 Dec 2026'},
- {id:'VA-1046',name:'Kabir Patel',email:'kabir.p@example.com',plan:'Intermediate · 3 months',status:'Active',joined:'08 Dec 2026'},
- {id:'VA-1045',name:'Diya Nair',email:'diya.n@example.com',plan:'Kids · 1 month',status:'Active',joined:'06 Dec 2026'},
- {id:'VA-1044',name:'Reyansh Rao',email:'reyansh.r@example.com',plan:'Advanced · 6 months',status:'Inactive',joined:'02 Dec 2026'},
-];
-const nav = [
- {title:'WORKSPACE',items:[['Overview',LayoutDashboard],['Members',Users],['Enquiries',UserRoundPlus],['Courses & plans',Waves]]},
- {title:'OPERATIONS',items:[['Attendance',ClipboardList],['Instructors',ShieldCheck],['Visitors & POS',Activity]]},
- {title:'MONEY',items:[['Payments',CreditCard],['Expenses & salary',Wallet],['Reports',CalendarDays]]},
-];
-function App(){
- const [active,setActive]=useState('Overview'); const [collapsed,setCollapsed]=useState(false); const [query,setQuery]=useState(''); const [members,setMembers]=useState(initialMembers); const [showAdd,setShowAdd]=useState(false); const [name,setName]=useState(''); const [email,setEmail]=useState(''); const [toast,setToast]=useState('');
- const filtered=useMemo(()=>members.filter(m=>(m.name+' '+m.id+' '+m.email).toLowerCase().includes(query.toLowerCase())),[members,query]);
- const notify=(msg:string)=>{setToast(msg);window.setTimeout(()=>setToast(''),2600)};
- const addMember=()=>{if(!name.trim()||!email.trim()){notify('Enter a member name and email.');return;}setMembers([{id:`VA-${1050+members.length}`,name,email,plan:'Not assigned',status:'Active',joined:'Today'},...members]);setName('');setEmail('');setShowAdd(false);notify('Member added to this demo session.');};
- return <div className="app-shell">
-  <aside className={`sidebar ${collapsed?'collapsed':''}`}>
-   <div className="brand"><div className="brand-mark"><Waves size={22}/></div>{!collapsed&&<div><div className="brand-name">vardhana<span>.</span></div><div className="brand-sub">ACADEMY MANAGEMENT</div></div>}</div>
-   <button className="collapse-btn" onClick={()=>setCollapsed(!collapsed)} title="Toggle sidebar"><ChevronLeft size={16}/></button>
-   <div className="academy-switch"><div className="academy-avatar">VA</div>{!collapsed&&<><div className="academy-copy"><b>Vardhana Academy</b><small>Swimming centre</small></div><ChevronDown size={15}/></>}</div>
-   <nav>{nav.map(group=><div className="nav-group" key={group.title}><div className="nav-heading">{!collapsed&&group.title}</div>{group.items.map(([label,Icon]:any)=><button key={label} className={`nav-item ${active===label?'selected':''}`} onClick={()=>setActive(label)} title={label}><Icon size={18}/>{!collapsed&&<span>{label}</span>}{!collapsed&&label==='Enquiries'&&<i className="nav-count">4</i>}</button>)}</div>)}</nav>
-   <div className="sidebar-bottom"><button className="nav-item" onClick={()=>notify('Help centre coming soon.')}><CircleHelp size={18}/>{!collapsed&&<span>Help centre</span>}</button><button className="nav-item" onClick={()=>setActive('Settings')}><Settings size={18}/>{!collapsed&&<span>Settings</span>}</button><div className="user-card"><div className="user-avatar">MP</div>{!collapsed&&<div className="user-copy"><b>Administrator</b><small>Owner access</small></div>}{!collapsed&&<MoreHorizontal size={18}/>}</div></div>
-  </aside>
-  <main className="main-area"><header className="topbar"><div className="breadcrumbs"><span>Workspace</span><span className="crumb-sep">/</span><b>{active}</b></div><div className="top-actions"><div className="system-pill"><span/> Offline mode</div><button className="icon-btn" onClick={()=>notify('You are all caught up.')}><Bell size={18}/><i/></button><div className="top-avatar">MP</div></div></header>
-   <div className="page-content"><div className="welcome-row"><div><div className="eyebrow">FRIDAY, 18 DECEMBER 2026</div><h1>{active==='Overview'?'Good afternoon, Administrator':active}</h1><p className="subtitle">{active==='Overview'?'Here’s what’s happening at your academy today.':'Manage your academy operations from one place.'}</p></div><div className="welcome-actions"><button className="button secondary" onClick={()=>notify('Report export will be available in the reports module.')}><Download size={16}/> Export</button><button className="button primary" onClick={()=>setShowAdd(true)}><Plus size={17}/> Add member</button></div></div>
-   {active==='Overview'?<>
-    <div className="stats-grid">
-     <Stat title="Total members" value="1,284" change="8.2%" note="vs. last month" icon={<Users/>} tone="blue"/>
-     <Stat title="Active memberships" value="1,096" change="5.4%" note="vs. last month" icon={<Waves/>} tone="teal"/>
-     <Stat title="Collected this month" value="₹4,82,650" change="12.8%" note="vs. last month" icon={<Wallet/>} tone="violet"/>
-     <Stat title="Pending renewals" value="38" change="6 due today" note="Needs attention" icon={<Clock3/>} tone="amber" negative/>
-    </div>
-    <div className="content-grid"><section className="panel revenue-panel"><div className="panel-head"><div><h2>Revenue overview</h2><p>Collection performance across the year</p></div><button className="select-button" onClick={()=>notify('Date range selector coming soon.')}>This year <ChevronDown size={14}/></button></div><div className="revenue-total"><strong>₹38,42,500</strong><span className="trend"><ArrowUpRight size={15}/> 12.8%</span><small>Compared to previous year</small></div><div className="chart"><div className="y-labels"><span>₹5L</span><span>₹4L</span><span>₹3L</span><span>₹2L</span><span>₹1L</span></div><div className="chart-area"><div className="grid-lines"><i/><i/><i/><i/><i/></div><svg viewBox="0 0 700 190" preserveAspectRatio="none" className="line-chart"><defs><linearGradient id="area" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#0d9488" stopOpacity=".20"/><stop offset="100%" stopColor="#0d9488" stopOpacity="0"/></linearGradient></defs><path d="M0 150 C35 138 50 120 80 128 S130 100 160 112 S210 72 240 88 S290 105 320 78 S370 95 400 63 S450 80 480 54 S530 72 560 42 S620 48 650 28 S680 38 700 16 L700 190 L0 190Z" fill="url(#area)"/><path d="M0 150 C35 138 50 120 80 128 S130 100 160 112 S210 72 240 88 S290 105 320 78 S370 95 400 63 S450 80 480 54 S530 72 560 42 S620 48 650 28 S680 38 700 16" fill="none" stroke="#0d9488" strokeWidth="3" strokeLinecap="round"/></svg><div className="x-labels"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div></div></div></section>
-    <section className="panel attendance-panel"><div className="panel-head"><div><h2>Today’s attendance</h2><p>Member check-ins</p></div><button className="more-btn"><MoreHorizontal/></button></div><div className="attendance-number">186 <span>members</span></div><div className="attendance-ring"><div className="ring-inner"><strong>78%</strong><small>of expected</small></div></div><div className="attendance-legend"><span><i className="dot teal-dot"/>Checked in <b>186</b></span><span><i className="dot pale-dot"/>Yet to arrive <b>52</b></span></div><button className="text-link" onClick={()=>setActive('Attendance')}>View attendance <ArrowUpRight size={15}/></button></section></div>
-    <section className="panel members-panel"><div className="panel-head members-head"><div><h2>Recent members</h2><p>Latest member registrations at your academy</p></div><button className="text-link" onClick={()=>setActive('Members')}>View all members <ArrowUpRight size={15}/></button></div><div className="table-toolbar"><div className="search-box"><Search size={16}/><input placeholder="Search members by name or ID..." value={query} onChange={e=>setQuery(e.target.value)}/><kbd>⌘ K</kbd></div><button className="filter-btn" onClick={()=>notify('Filters will be available in the member module.')}><Filter size={15}/> Filters</button></div><div className="table-wrap"><table><thead><tr><th>MEMBER</th><th>MEMBER ID</th><th>MEMBERSHIP PLAN</th><th>STATUS</th><th>JOINED DATE</th><th></th></tr></thead><tbody>{filtered.slice(0,5).map(m=><tr key={m.id}><td><div className="member-cell"><div className="member-avatar">{m.name.split(' ').map(x=>x[0]).join('').slice(0,2)}</div><div><b>{m.name}</b><small>{m.email}</small></div></div></td><td className="muted-cell">{m.id}</td><td>{m.plan}</td><td><span className={`status ${m.status.toLowerCase()}`}><i/>{m.status}</span></td><td className="muted-cell">{m.joined}</td><td><button className="row-more" onClick={()=>notify(`${m.name} · ${m.id}`)}><MoreHorizontal size={18}/></button></td></tr>)}</tbody></table>{filtered.length===0&&<div className="empty-state">No members match your search.</div>}</div></section>
-    <div className="bottom-grid"><section className="panel activity-panel"><div className="panel-head"><div><h2>Recent activity</h2><p>Latest updates across your academy</p></div><button className="more-btn"><MoreHorizontal/></button></div><ActivityRow icon={<UserRoundPlus/>} title="New member registered" detail="Aarav Mehta · Advanced plan" time="10:42 AM"/><ActivityRow icon={<CreditCard/>} title="Payment received" detail="Ananya Shah · ₹3,500" time="10:18 AM"/><ActivityRow icon={<Waves/>} title="Membership renewed" detail="Kabir Patel · 3 months" time="09:56 AM"/></section><section className="panel renewals-panel"><div className="panel-head"><div><h2>Upcoming renewals</h2><p>Memberships expiring soon</p></div><span className="count-badge">6 today</span></div><div className="renewal-row"><div className="member-avatar amber-avatar">AS</div><div className="renewal-copy"><b>Ananya Shah</b><small>Beginner · Expires today</small></div><span className="renewal-amount">₹2,500</span></div><div className="renewal-row"><div className="member-avatar">RV</div><div className="renewal-copy"><b>Rohan Verma</b><small>Advanced · Expires tomorrow</small></div><span className="renewal-amount">₹4,500</span></div><button className="text-link" onClick={()=>setActive('Members')}>Manage renewals <ArrowUpRight size={15}/></button></section></div>
-   </>:<section className="panel module-placeholder"><div className="placeholder-icon"><Sparkles/></div><h2>{active}</h2><p>This module is in the implementation queue. The dashboard shell and navigation are ready.</p><button className="button primary" onClick={()=>setActive('Overview')}>Back to overview</button></section>}
-   <footer className="footer"><span>© 2026 Vardhana Academy</span><span><i className="dot teal-dot"/> All data stored locally <span className="footer-sep">·</span> Version 0.1.0 preview</span></footer>
-   </div></main>
-   {showAdd&&<div className="modal-backdrop" onClick={()=>setShowAdd(false)}><div className="modal" onClick={e=>e.stopPropagation()}><div className="modal-head"><div><h2>Add new member</h2><p>Create a member record for your academy.</p></div><button className="icon-btn" onClick={()=>setShowAdd(false)}><X size={18}/></button></div><label>Full name<input value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Aarav Mehta"/></label><label>Email address<input value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com"/></label><div className="modal-actions"><button className="button secondary" onClick={()=>setShowAdd(false)}>Cancel</button><button className="button primary" onClick={addMember}>Create member</button></div><small className="demo-note">Preview only: this record is held in memory and is not yet saved to SQLite.</small></div></div>}
-   {toast&&<div className="toast"><span className="toast-check">✓</span>{toast}</div>}
- </div>
+type Row = Record<string, any>;
+type DB = {
+  version: number;
+  next: number;
+  mid: number;
+  receipt: number;
+  lastLogin?: Record<"AD" | "US", number>;
+  tables: Record<string, Row[]>;
+};
+const key = "academy-v11";
+async function openWorkspace(): Promise<DB> {
+  if (!isTauri()) return (await get<DB>(key)) || initial;
+  const saved = await invoke<DB | null>("load_local");
+  if (saved) return saved;
+  const migrated = prepareLocalData((await get<DB>(key)) || initial);
+  const { tables, ...meta } = migrated;
+  try {
+    await invoke("save_local", { meta, changes: tables, expected: -1 });
+  } catch (error) {
+    const concurrent = await invoke<DB | null>("load_local");
+    if (!concurrent) throw error;
+    return concurrent;
+  }
+  return migrated;
 }
-function Stat({title,value,change,note,icon,tone,negative=false}:any){return <div className="stat-card"><div className="stat-top"><span>{title}</span><div className={`stat-icon ${tone}`}>{icon}</div></div><div className="stat-value">{value}</div><div className="stat-foot"><span className={negative?'neutral-trend':'positive-trend'}>{negative?<Clock3 size={14}/>:<ArrowUpRight size={14}/>} {change}</span><span>{note}</span></div></div>}
-function ActivityRow({icon,title,detail,time}:any){return <div className="activity-row"><div className="activity-icon">{icon}</div><div className="activity-copy"><b>{title}</b><small>{detail}</small></div><time>{time}</time></div>}
-export default App;
+function prepareLocalData(db: DB) {
+  const lastLogin = { AD: 99, US: 99, ...db.lastLogin };
+  for (const u of db.tables.Users || []) {
+    const match = /^(AD|US)(\d+)$/i.exec(u.login);
+    if (!match) continue;
+    const prefix = match[1].toUpperCase() as "AD" | "US";
+    const n = Number(match[2]);
+    if (Number.isSafeInteger(n)) lastLogin[prefix] = Math.max(lastLogin[prefix], n);
+  }
+  // IndexedDB returns a private copy. Persist upgrades with the next save.
+  for (const rows of Object.values(db.tables)) {
+    for (const row of rows) {
+      for (const r of [row, row.member]) {
+        if (/^(91)?\d{10}$/.test(r?.phone))
+          r.phone = "+91" + String(r.phone).slice(-10);
+      }
+    }
+  }
+  return { ...db, lastLogin };
+}
+const clock = (n: number) => (n % 12 || 12) + ":00 " + (n < 12 ? "AM" : "PM");
+const seed = (values: string[]) =>
+  values.map((name, i) => ({ name, id: String(i + 1) }));
+const initial: DB = {
+  version: 0,
+  next: 100,
+  mid: 1000,
+  receipt: 1,
+  tables: {
+    Company: [{ id: "1", name: "Vardhana Swimming Academy", gst: 0 }],
+    Days: seed(["Tuesday – Sunday", "Saturday & Sunday", "All days"]),
+    Timings: seed(
+      Array.from({ length: 14 }, (_, i) => clock(i + 6) + " – " + clock(i + 7)),
+    ),
+    Ratings: seed(["Cold", "Warm", "Hot", "Expected"]),
+    Services: [
+      { id: "1", name: "1 hour pool access", price: 300 },
+      { id: "2", name: "Cap", price: 200 },
+    ],
+  },
+};
+function localDay() {
+  const d = new Date();
+  return new Date(+d - d.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
+function shift(day: string, n: number) {
+  const d = new Date(day);
+  d.setUTCDate(d.getUTCDate() + n);
+  return isNaN(+d) ? "" : d.toISOString().slice(0, 10);
+}
+const round = (v: number) => Math.round(v * 100) / 100;
+const money = (v: number) =>
+  "₹" + v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const sum = (rows: Row[], field: string) =>
+  round(rows.reduce((s, r) => s + Number(r[field]), 0));
+async function digest(password: string, salt: string) {
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  const k = await crypto.subtle.importKey(
+    "raw",
+    bytes(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  return btoa(
+    String.fromCharCode(
+      ...new Uint8Array(
+        await crypto.subtle.deriveBits(
+          {
+            name: "PBKDF2",
+            hash: "SHA-256",
+            iterations: 600000,
+            salt: bytes(salt),
+          },
+          k,
+          256,
+        ),
+      ),
+    ),
+  );
+}
+function Picture({
+  src,
+  save,
+}: {
+  src: string;
+  save: (value: string) => void;
+}) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [camera, set] = useState(false);
+  useEffect(() => {
+    if (!camera) return;
+    let closed = false,
+      stream: MediaStream | undefined;
+    const stop = () => stream?.getTracks().forEach((t) => t.stop());
+    navigator.mediaDevices
+      .getUserMedia({ video: true })
+      .then((s) => {
+        stream = s;
+        if (closed) stop();
+        else video.current!.srcObject = s;
+      })
+      .catch(() => {
+        alert("Camera unavailable. Choose an image file.");
+        set(false);
+      });
+    return () => {
+      closed = true;
+      stop();
+    };
+  }, [camera]);
+  function capture(
+    el: HTMLImageElement | HTMLVideoElement,
+    w: number,
+    h: number,
+  ) {
+    if (!w) return;
+    const c = document.createElement("canvas"),
+      scale = Math.min(1, 640 / Math.max(w, h));
+    c.width = w * scale;
+    c.height = h * scale;
+    c.getContext("2d")!.drawImage(el, 0, 0, c.width, c.height);
+    save(c.toDataURL("image/png"));
+    set(false);
+  }
+  return (
+    <div>
+      {src && <img src={src} />}
+      <input
+        type="file"
+        accept="image/*"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            const im = new Image();
+            im.onload = () => {
+              capture(im, im.width, im.height);
+              URL.revokeObjectURL(im.src);
+            };
+            im.src = URL.createObjectURL(f);
+          }
+        }}
+      />
+      {camera ? (
+        <>
+          <video autoPlay ref={video} />
+          <button
+            type="button"
+            onClick={() => {
+              const v = video.current!;
+              capture(v, v.videoWidth, v.videoHeight);
+            }}
+          >
+            Capture
+          </button>
+        </>
+      ) : (
+        <button type="button" onClick={() => set(true)}>
+          Camera
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          set(false);
+          save("");
+        }}
+      >
+        Clear
+      </button>
+    </div>
+  );
+}
+export default function App() {
+  const [db, setDB] = useState<DB>(),
+    [uid, login] = useState(""),
+    [page, P] = useState("Overview"),
+    [mode, M] = useState(""),
+    [f, F] = useState<Row>({}),
+    [q, Q] = useState(""),
+    [from, A] = useState(""),
+    [to, B] = useState(""),
+    [filter, H] = useState(""),
+    [busy, S] = useState(false),
+    [error, E] = useState("");
+  const today = localDay();
+  useEffect(() => {
+    openWorkspace()
+      .then((d) => setDB(prepareLocalData(d || initial)))
+      .catch(() => E("Local database unavailable. Reopen the app."));
+    const timer = setInterval(() => setDB((d) => d && { ...d }), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!db) return <p>{error || "Opening academy…"}</p>;
+  const data = db,
+    rows = (k: string): Row[] => data.tables[k] || [],
+    find = (k: string, id: string) => rows(k).find((r) => r.id === id);
+  const users = rows("Users"),
+    user = find("Users", uid),
+    admin = user?.role === "Admin",
+    company = rows("Company")[0],
+    members = rows("Members"),
+    courses = rows("Courses").filter((r) => r.status === "Active"),
+    staff = rows("Staff").filter((r) => r.role === "Instructor");
+  const setup = !users.length;
+  function go(p: string, m = "", record: Row = {}) {
+    P(p);
+    M(m);
+    F({ ...record });
+    Q("");
+    A(
+      ["Daily sales", "Attendance", "Instructor report"].includes(p)
+        ? today
+        : "",
+    );
+    B(
+      ["Daily sales", "Attendance", "Instructor report"].includes(p)
+        ? today
+        : "",
+    );
+    H("");
+    E("");
+    window.scrollTo(0, 0);
+  }
+  function edit(p: string, r: Row = {}) {
+    if (p === "Members" && !r.id) return enroll("", "", undefined, r);
+    go(p, "form", {
+      date: today,
+      status: "Active",
+      discount: 0,
+      sms: "Yes",
+      role: p === "Users" ? "User" : "Instructor",
+      ...r,
+    });
+  }
+  const patch = (v: Row) => F({ ...f, ...v });
+  async function commit(
+    changes: Record<string, Row[]>,
+    after: () => void,
+    counts: Partial<DB> = {},
+  ) {
+    S(true);
+    const next = {
+      ...data,
+      next: data.next + 1,
+      ...counts,
+      version: data.version + 1,
+      tables: { ...data.tables, ...changes },
+    };
+    try {
+      if (isTauri()) {
+        const { tables, ...meta } = next;
+        await invoke("save_local", { meta, changes, expected: data.version });
+      } else await update<DB>(key, (old) => {
+        if ((old?.version || 0) !== data.version) throw Error();
+        return next;
+      });
+      setDB(next);
+      after();
+    } catch {
+      alert(
+        "Save failed. Check storage or reopen to load changes from another window.",
+      );
+    } finally {
+      S(false);
+    }
+  }
+  const id = String(data.next);
+  function put(p: string, r: Row) {
+    return [{ ...r, id: r.id || id }, ...rows(p).filter((x) => x.id !== r.id)];
+  }
+  const byReceipt = new Map<string, Row[]>();
+  for (const a of rows("Attendance")) {
+    if (!a.receipt) continue;
+    if (!byReceipt.has(a.receipt)) byReceipt.set(a.receipt, []);
+    byReceipt.get(a.receipt)!.push(a);
+  }
+  const visits = (r: Row) => byReceipt.get(r.id) || [];
+  const remaining = (r: Row) => r.sessions - visits(r).length;
+  const status = (r: Row) =>
+    r.cancel
+      ? "Cancelled"
+      : remaining(r) <= 0 || today > r.end
+        ? "Deactive"
+        : today < r.start
+          ? "Scheduled"
+          : "Active";
+  const receipts = rows("Receipts").filter((r) => !r.cancel);
+  const due = (r: Row) => round(r.total - sum(r.payments, "paid"));
+  const pending = receipts.filter((r) => due(r) > 0);
+  const person = (r: Row) => find("Members", r.mid) || r.member;
+  const label = (r: Row) =>
+    r.id + " · " + r.name + (r.phone ? " · " + r.phone : "");
+  const options = (rs: Row[]) => rs.map((r) => [r.id, label(r)]);
+  const btn = (title: string, action: () => void, primary = false) => (
+    <button
+      type="button"
+      disabled={busy}
+      className={primary ? "main" : ""}
+      onClick={action}
+    >
+      {title}
+    </button>
+  );
+  function field(
+    k: string,
+    title: string,
+    type: string | string[] | string[][] = "text",
+    optional = false,
+    extra: Row = {},
+  ) {
+    const props = {
+      value: f[k] ?? "",
+      required: !optional,
+      onChange: (e: any) => patch({ [k]: e.target.value }),
+      ...extra,
+    };
+    return (
+      <label key={k}>
+        {title}
+        {optional ? "" : " *"}
+        {Array.isArray(type) ? (
+          <select {...props}>
+            <option value="">Select…</option>
+            {type.map((x) =>
+              Array.isArray(x) ? (
+                <option key={x[0]} value={x[0]}>
+                  {x[1]}
+                </option>
+              ) : (
+                <option key={x}>{x}</option>
+              ),
+            )}
+          </select>
+        ) : type === "area" ? (
+          <textarea {...props} />
+        ) : type === "photo" ? (
+          <Picture src={f[k]} save={(v) => patch({ [k]: v })} />
+        ) : type === "tel" ? (
+          <span className="phone-input">
+            <span>+91</span>
+            <input
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              pattern="[0-9]{10}"
+              title="Enter 10 digits after +91"
+              required={!optional}
+              value={(f[k] || "").replace(/^\+91/, "")}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, "");
+                const local = digits.replace(/^91(?=\d{10}$)/, "");
+                patch({
+                  [k]: local ? "+91" + local : "",
+                  ...(f.newMember ? { enquiry: "" } : {}),
+                });
+              }}
+            />
+          </span>
+        ) : (
+          <input
+            type={type}
+            {...(type === "number"
+              ? { min: 0, step: 0.01 }
+              : {})}
+            {...props}
+          />
+        )}
+      </label>
+    );
+  }
+  const name = field("name", "Name"),
+    phone = field("phone", "Contact number", "tel"),
+    email = field("email", "Email", "email", true),
+    address = field("address", "Address", "area", true),
+    date = field("date", "Date", "date", false, { max: today }),
+    photo = field("photo", "Photo", "photo", true),
+    gender = field("gender", "Gender", ["Female", "Male", "Other"], true);
+  const registration = setup || (!!user && page === "Users");
+  const role = setup ? "Admin" : f.role;
+  const prefix = role === "Admin" ? "AD" : "US";
+  const prior = registration && f.id ? find("Users", f.id) : undefined;
+  const allocate = registration && !!role && prior?.role !== role;
+  const sequence = (data.lastLogin?.[prefix] ?? 99) + 1;
+  const loginId = registration
+    ? allocate ? prefix + sequence : prior?.login || ""
+    : (f.login || "").trim();
+  const account = [
+    field("login", "User ID", "text", false,
+      registration ? { readOnly: true, value: loginId } : {}),
+    field("password", "Password", "password", false, { minLength: 8 }),
+    field("confirm", "Confirm password", "password"),
+  ];
+  function form(children: ReactNode, submit: string, action: () => void) {
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy) action();
+        }}
+      >
+        <div className="fields">{children}</div>
+        <button disabled={busy} className="main">
+          {submit}
+        </button>
+        {user &&
+          btn("Cancel", () =>
+            navigate(
+              ["Password", "Enrollment"].includes(page)
+                ? page === "Enrollment"
+                  ? "Members"
+                  : "Overview"
+                : page,
+            ),
+          )}
+      </form>
+    );
+  }
+  async function saveUser() {
+    const existing = users.find((u) => u.login === loginId);
+    if (!setup && !user) {
+      if (
+        existing &&
+        existing.hash === (await digest(f.password, existing.salt))
+      ) {
+        login(existing.id);
+        go("Overview");
+      } else alert("Invalid user ID or password");
+      return;
+    }
+    if (!setup && !admin) return;
+    if (
+      !loginId ||
+      (existing && existing.id !== f.id && page !== "Password")
+    )
+      return alert("Choose a unique user ID");
+    let record: Row = { ...f, login: loginId };
+    if (page === "Password") {
+      if (!existing || existing.hash !== (await digest(f.old, existing.salt)))
+        return alert("Check user ID and old password");
+      record = { ...existing };
+    }
+    if (!f.id || page === "Password") {
+      if (f.password !== f.confirm) return alert("Passwords must match");
+      record.salt = crypto.randomUUID();
+      record.hash = await digest(f.password, record.salt);
+    }
+    delete record.password;
+    delete record.confirm;
+    if (setup) record.role = "Admin";
+    if (record.id === uid && record.role !== "Admin")
+      return alert("Keep your own administrator access");
+    const counts = allocate
+      ? { lastLogin: { ...data.lastLogin!, [prefix]: sequence } }
+      : {};
+    commit({ Users: put("Users", record) }, () => {
+      if (setup) login(id);
+      go(setup || page === "Password" ? "Overview" : "Users");
+    }, counts);
+  }
+  if (!user)
+    return (
+      <div className="academy auth">
+        <section>
+          <Waves color="#09867c" />
+          <h1>{company.name}</h1>
+          <p>
+            {setup
+              ? "Create the first administrator on this device. Use at least 8 characters."
+              : "Sign in to your local workspace"}
+          </p>
+          {form(
+            setup ? [name, phone, email, ...account] : account.slice(0, 2),
+            setup ? "Create administrator" : "Sign in",
+            saveUser,
+          )}
+        </section>
+      </div>
+    );
+  const enquiries = rows("Enquiries"),
+    matches = enquiries.filter((e) => e.phone === f.phone && !e.mid);
+  const ready = !!(staff.length && courses.length && rows("Days").length && rows("Timings").length);
+  const creating = page === "Enrollment" && f.newMember;
+  const withCourse = ready && (!creating || !f.later);
+  const schemas: Record<string, ReactNode> = {
+    Company: [
+      name,
+      phone,
+      email,
+      field("website", "Website", "url", true),
+      address,
+      field("gstin", "GSTIN", "text", true),
+      field("gst", "GST (%)", "number", false, { max: 100 }),
+      field("terms", "Card rules · one per line", "area", true),
+      field("photo", "Logo", "photo", true),
+    ],
+    Staff: [
+      name,
+      field("date", "Joining date", "date"),
+      field("dob", "Birth date", "date", true, { max: today }),
+      field("role", "Designation", [
+        "Instructor",
+        "Manager",
+        "Housekeeping",
+        "Supervisor",
+      ]),
+      address,
+      phone,
+      email,
+      field("salary", "Salary ₹", "number", true),
+      field("aadhaar", "Aadhaar", "text", true, { pattern: "[0-9]{12}" }),
+    ],
+    Users: [
+      name,
+      phone,
+      email,
+      field("role", "Authority", ["Admin", "User"]),
+      ...(f.id ? account.slice(0, 1) : account),
+    ],
+    Password: [
+      account[0],
+      field("old", "Old password", "password"),
+      ...account.slice(1),
+    ],
+    Courses: [
+      field("name", "Course name"),
+      field("days", "Validity days", "number", false, { min: 1, step: 1 }),
+      field("sessions", "Sessions", "number", false, { min: 1, step: 1 }),
+      field("fees", "Fees ₹", "number"),
+      field("discount", "Max discount ₹", "number"),
+      field("status", "Status", ["Active", "Deactive"]),
+    ],
+    Services: [name, field("price", "Price ₹", "number")],
+    Enquiries: [
+      phone,
+      date,
+      name,
+      gender,
+      address,
+      field(
+        "source",
+        "Heard about",
+        ["Social media", "Friends", "Referral", "Other"],
+        true,
+      ),
+      field("ref", "Referral person", options(members), true),
+      field("course", "Enquiry for", options(courses)),
+      field(
+        "rating",
+        "Rating",
+        rows("Ratings").map((r) => r.name),
+      ),
+      field("follow", "Next follow-up", "date", true),
+      field("comment", "Comment", "area", true),
+      f.id && field("note", "Add follow-up note", "area", true),
+      f.history?.length > 0 && (
+        <div key="history">
+          <strong>Follow-up history</strong>
+          {f.history.map((h: Row, i: number) => (
+            <p key={i}>
+              {h.date} · {h.by}
+              <br />
+              {h.text}
+            </p>
+          ))}
+        </div>
+      ),
+      photo,
+      <p key="exec">Executive · {f.executive || user!.name}</p>,
+    ],
+    Members: [
+      <p key="mid">
+        Member ID · {f.id || data.mid}
+        {f.enquiry && " · Enquiry #" + f.enquiry}
+      </p>,
+      phone,
+      !f.id && matches.length > 0 && (
+        <label key="match">
+          Add from enquiry
+          <select
+            value={f.enquiry || ""}
+            onChange={(e) => {
+              const r = find("Enquiries", e.target.value);
+              if (r) convert(r);
+              else patch({ enquiry: "", name: "", address: "", gender: "", photo: "", course: "" });
+            }}
+          >
+            <option value="">Select person…</option>
+            {matches.map((r) => (
+              <option key={r.id} value={r.id}>
+                {label(r)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ),
+      name,
+      creating ? field("joined", "Joining date", "date", false, { max: today }) : date,
+      field("sms", "SMS facility", ["Yes", "No"]),
+      <details key="details" className="profile-details" open={!creating}>
+        <summary>Additional details and photo</summary>
+        <div className="fields">
+          {address}
+          {gender}
+          {field("occupation", "Occupation", "text", true)}
+          {field("gstin", "GSTIN", "text", true)}
+          {field("trade", "Trade name", "text", true)}
+          {field("age", "Age", "number", true, { step: 1, max: 120 })}
+          {photo}
+        </div>
+      </details>,
+    ],
+    Days: [name],
+    Timings: [name],
+    Ratings: [name],
+  };
+  function convert(r: Row) {
+    const profile = {
+      name: r.name,
+      phone: r.phone,
+      address: r.address,
+      gender: r.gender,
+      photo: r.photo,
+      enquiry: r.id,
+      course: courses.find((c) => c.id === r.course)?.id || "",
+    };
+    if (creating) patch(profile);
+    else edit("Members", profile);
+  }
+  function enroll(mid = "", course = "", renewal?: Row, profile?: Row) {
+    go("Enrollment", "form", {
+      mid,
+      course,
+      newMember: !!profile || !members.length,
+      joined: today,
+      sms: "Yes",
+      ...profile,
+      start:
+        renewal && remaining(renewal) > 0 && renewal.end >= today
+          ? shift(renewal.end, 1)
+          : today,
+      teacher: renewal?.teacher,
+      slot: renewal?.slot,
+      days: renewal?.days,
+      date: today,
+      discount: 0,
+      mode: "Cash",
+    });
+  }
+  function save() {
+    if (page === "Users" || page === "Password") return saveUser();
+    if (!f.name?.trim()) return alert("Enter a name");
+    if (page === "Courses" && +f.discount > +f.fees)
+      return alert("Discount exceeds fees");
+    if (
+      page === "Staff" &&
+      f.role !== "Instructor" &&
+      receipts.some((r) => r.teacher === f.id)
+    )
+      return alert("Instructor linked to enrollments");
+    commit(
+      {
+        [page]: put(page, {
+          ...f,
+          executive: f.executive || user!.name,
+          ...(page === "Enquiries" && f.note?.trim()
+            ? {
+                note: "",
+                history: [
+                  { text: f.note.trim(), date: today, by: user!.name },
+                  ...(f.history || []),
+                ],
+              }
+            : {}),
+        }),
+      },
+      () => go(page === "Company" ? "Overview" : page),
+    );
+  }
+  function remove(r: Row) {
+    if (!admin || (page === "Users" && r.id === uid)) return;
+    if (
+      (page === "Members" && ["Receipts", "Attendance", "BalanceHistory"].some(k => rows(k).some(x => x.mid === r.id))) ||
+      (page === "Staff" && ["Receipts", "Attendance"].some(k => rows(k).some(x => x.teacher === r.id))) ||
+      (page === "Courses" && ["Receipts", "Enquiries"].some(k => rows(k).some(x => x.course === r.id)))
+    )
+      return alert(
+        "This record is still linked. Keep it or deactivate the course.",
+      );
+    if (
+      confirm(
+        page === "Attendance"
+          ? "Remove check-in for " +
+              r.name +
+              " on " +
+              r.date +
+              " and restore one session?"
+          : "Delete " + (r.name || r.id) + "?",
+      )
+    )
+      commit(
+        {
+          [page]: rows(page).filter((x) => x.id !== r.id),
+          ...(page === "Members"
+            ? {
+                Enquiries: enquiries.map((e) =>
+                  e.mid === r.id ? { ...e, mid: undefined } : e,
+                ),
+              }
+            : {}),
+        },
+        () => (page === "Attendance" ? F({ date: today }) : navigate(page)),
+      );
+  }
+  const selected = find("Receipts", f.receipt),
+    course = find("Courses", f.course),
+    member = creating ? {
+      id: String(data.mid), name: f.name, phone: f.phone, date: f.joined,
+      address: f.address, gender: f.gender, occupation: f.occupation,
+      gstin: f.gstin, trade: f.trade, age: f.age, sms: f.sms,
+      photo: f.photo, enquiry: f.enquiry,
+    } : find("Members", f.mid);
+  function memberChanges(): Record<string, Row[]> {
+    if (!creating || !member) return {};
+    const enquiry = find("Enquiries", member.enquiry);
+    return {
+      Members: put("Members", member),
+      ...(enquiry ? { Enquiries: put("Enquiries", { ...enquiry, mid: member.id }) } : {}),
+    };
+  }
+  const base = round((course?.fees || 0) - Number(f.discount || 0)),
+    tax = round((base * company.gst) / 100),
+    total = round(base + tax);
+  const end = shift(f.start, Number(course?.days || 1) - 1);
+  const payment = (max: number) => (
+    <>
+      {field("paid", "Amount paid ₹", "number", false, {
+        max,
+        min: page === "Balance payment" ? 0.01 : 0,
+      })}
+      {field("mode", "Payment mode", ["Cash", "UPI", "Credit Card"])}
+      {field("details", "Payment details", "text", true)}
+      {date}
+      {max > Number(f.paid || 0) &&
+        field("next", "Next payment", "date", false, { min: today })}
+      <p>Balance · {money(round(max - (+f.paid || 0)))}</p>
+    </>
+  );
+  const installment = {
+    paid: +f.paid,
+    date: f.date,
+    mode: f.mode,
+    details: f.details,
+    executive: user!.name,
+  };
+  function show(r: Row) {
+    go("Receipts", "print", { receipt: r.id });
+  }
+  function storeReceipt(r: Row, newRecord = false) {
+    commit(
+      {
+        ...memberChanges(),
+        Receipts: put("Receipts", r),
+        ...(!newRecord && selected
+          ? {
+              Attendance: rows("Attendance").map((a) =>
+                a.receipt === selected.id && !a.teacher
+                  ? {
+                      ...a,
+                      teacher: selected.teacher,
+                      instructor: instructor(selected),
+                      slot: selected.slot,
+                    }
+                  : a,
+              ),
+            }
+          : {}),
+      },
+      () => show(r),
+      newRecord ? { receipt: data.receipt + 1, mid: data.mid + (creating ? 1 : 0) } : {},
+    );
+  }
+  const slots = field(
+    "slot",
+    "Timing",
+    rows("Timings").map((r) => r.name),
+  );
+  const teacher = field("teacher", "Instructor", options(staff));
+  const lookup = (rs: Row[]) =>
+    field(
+      "receipt",
+      "Receipt",
+      rs
+        .filter(
+          (r) =>
+            page === "Attendance" ||
+            [r.id, label(person(r))].some((v) =>
+              v.toLowerCase().includes(q.toLowerCase()),
+            ),
+        )
+        .map((r) => [
+          r.id,
+          "#" + r.id + " · " + label(person(r)) + " · " + r.name,
+        ]),
+    );
+  const search = (
+    <input
+      className="search"
+      placeholder="Search by name, ID or phone…"
+      value={q}
+      onChange={(e) => {
+        Q(e.target.value);
+        if (page !== "Attendance" && mode !== "print") patch({ receipt: "" });
+      }}
+    />
+  );
+  const within = (d: string) => (!from || d >= from) && (!to || d <= to);
+  const range = (
+    <div className="bar">
+      <label>
+        From
+        <input
+          type="date"
+          value={from}
+          onChange={(e) => {
+            A(e.target.value);
+            if (to && e.target.value > to) B(e.target.value);
+          }}
+        />
+      </label>
+      <label>
+        To
+        <input
+          type="date"
+          min={from}
+          value={to}
+          onChange={(e) => B(e.target.value)}
+        />
+      </label>
+    </div>
+  );
+  function matchesSearch(...values: unknown[]) {
+    return (
+      !q.trim() ||
+      values.some((v) =>
+        String(v ?? "")
+          .toLowerCase()
+          .includes(q.trim().toLowerCase()),
+      )
+    );
+  }
+  function grid(
+    headers: string,
+    rs: Row[],
+    cells: (r: Row) => ReactNode[],
+    filtered = false,
+  ) {
+    const list = filtered
+      ? rs
+      : rs.filter((r) =>
+          matchesSearch(
+            r.id,
+            r.name,
+            r.phone,
+            r.login,
+            r.mid,
+            r.contact,
+            r.course && find("Courses", r.course)?.name,
+            r.comment,
+            r.rating,
+          ),
+        );
+    return (
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              {headers.split("|").map((h) => (
+                <th key={h}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((r, i) => (
+              <tr key={r.id || i}>
+                {cells(r).map((v, j) => (
+                  <td key={j}>{v}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!list.length && <p>No matching records.</p>}
+      </div>
+    );
+  }
+  const titles: Record<string, string> = {
+    Courses: "Add Course Name",
+    Staff: "Staff registration",
+    Users: "User registration",
+    Password: "Change password",
+    Company: "Company profile",
+    Days: "Instructor days",
+    Timings: "Instructor timings",
+    Services: "Sales services",
+    Members: "Members",
+    Enquiries: "Enquiries",
+  };
+  const fields: Record<string, string> = {
+    Members: "phone date gender address age occupation sms gstin trade",
+    Enquiries: "phone date gender course rating follow comment executive mid",
+    Courses: "days sessions fees discount status",
+    Staff: "role phone date email salary",
+    Users: "login role phone email",
+    Services: "price",
+  };
+  const qr = (r: Row) => "VA-" + r.mid + "-" + r.id;
+  const instructor = (r: Row) => find("Staff", r.teacher)?.name || r.instructor;
+  function ticket(r: Row) {
+    const m = person(r);
+    const message = [
+      company.name,
+      "Receipt #" + r.id + " · MID " + r.mid,
+      m.name + (m.phone ? " · " + m.phone : ""),
+      r.name + " · " + r.sessions + " sessions",
+      r.start + " to " + r.end,
+      r.days + " · " + r.slot,
+      "Instructor: " + instructor(r),
+      "Fees " + money(+r.fees) + " · Discount " + money(r.discount),
+      "GST " + money(r.tax) + " (" + r.rate + "%) " + (company.gstin || ""),
+      "Total " + money(r.total) + " · Balance " + money(due(r)),
+      ...r.payments.map(
+        (p: Row) =>
+          p.date +
+          " · " +
+          p.mode +
+          " " +
+          money(p.paid) +
+          " " +
+          (p.details || "") +
+          " · " +
+          p.executive,
+      ),
+      due(r) ? "Next payment " + (r.next || "—") : "",
+      "Card ID " + qr(r),
+    ].join("\n");
+    function share() {
+      if (!m.phone) return alert("Add a contact number to the member profile first.");
+      const url =
+        "https://wa.me/" +
+        m.phone.replace(/\D/g, "") +
+        "?text=" +
+        encodeURIComponent(message);
+      if ("__TAURI_INTERNALS__" in window)
+        openUrl(url).catch(() => alert("Could not open WhatsApp"));
+      else window.open(url, "_blank", "noopener");
+    }
+    return (
+      <>
+        <div className="paper">
+          {company.photo && <img src={company.photo} />}
+          <h2>{company.name}</h2>
+          <p>
+            {company.phone} {company.email} {company.website}
+          </p>
+          <div className="bar">
+            {m.photo && <img src={m.photo} />}
+            <strong>
+              {m.name} · {m.phone}
+              <br />
+              #MID {m.id}
+            </strong>
+            <QRCodeSVG value={qr(r)} marginSize={4} size={152} />
+          </div>
+          <p style={{ whiteSpace: "pre-line" }}>{message}</p>
+          {company.terms
+            ?.split("\n")
+            .filter(Boolean)
+            .slice(0, 5)
+            .map((s: string, i: number) => (
+              <div key={i}>{s}</div>
+            ))}
+        </div>
+        {btn("Print receipt & QR card", () => window.print(), true)}
+        {btn("Share text via WhatsApp", share)}
+        {btn("All receipts", () => go("Receipts"))}
+        {status(r) === "Active" &&
+          btn("Go to attendance", () =>
+            go("Attendance", "", { code: qr(r), date: today }),
+          )}
+      </>
+    );
+  }
+  function checkIn(scanned?: string) {
+    const code = (scanned || f.code || "").trim(),
+      mid = code.startsWith("VA-") ? code.split("-")[1] : code;
+    const eligible = receipts.filter(
+      (r) =>
+        r.mid === mid &&
+        r.start <= f.date &&
+        r.end >= f.date &&
+        remaining(r) > 0 &&
+        (code === mid || qr(r) === code),
+    );
+    const r =
+      eligible.length === 1
+        ? eligible[0]
+        : eligible.find((x) => x.id === f.receipt);
+    if (!r)
+      return alert(
+        eligible.length
+          ? "Select the receipt for this session"
+          : "No valid course with sessions remaining",
+      );
+    if (validVisits.some((a) => a.mid === mid && a.date === f.date))
+      return alert("Already checked in on this date");
+    commit(
+      {
+        Attendance: put("Attendance", {
+          mid,
+          receipt: r.id,
+          date: f.date,
+          name: person(r).name,
+          teacher: r.teacher,
+          instructor: instructor(r),
+          slot: r.slot,
+        }),
+      },
+      () => {
+        go("Attendance", "form", {
+          date: f.date,
+          notice:
+            person(r).name +
+            " · " +
+            f.date +
+            " · " +
+            (remaining(r) - 1) +
+            " sessions left",
+        });
+        A(f.date);
+        B(f.date);
+        setTimeout(
+          () => document.querySelector<HTMLInputElement>("#scan")?.focus(),
+          50,
+        );
+      },
+    );
+  }
+  const receiptIndex = new Map(receipts.map(r => [r.id, r]));
+  const validVisits = rows("Attendance").filter(a =>
+    a.receipt ? receiptIndex.has(a.receipt) : !!a.sourceCourse);
+  const snapshots = members.filter(m => m.snapshotStatus);
+  const active = receipts.filter((r) => status(r) === "Active");
+  const follow = enquiries.filter(
+    (e) => !e.mid && e.follow && e.follow <= today,
+  );
+  const renew = receipts
+    .filter(
+      (r) =>
+        find("Members", r.mid) && (r.end <= shift(today, 7) || !remaining(r)),
+    )
+    .filter(
+      (r) =>
+        !receipts.some(
+          (x) =>
+            x.mid === r.mid &&
+            (x.end > r.end || (x.end === r.end && +x.id > +r.id)),
+        ),
+    );
+  const sales = rows("Sales").filter((s) =>
+    admin ? within(s.date) : s.date === today,
+  );
+  const lines = rows("Services")
+    .filter((s) => +f["qty" + s.id] > 0)
+    .map((s) => ({
+      ...s,
+      qty: +f["qty" + s.id],
+      amount: round(s.price * f["qty" + s.id]),
+    }));
+  function instructorReport() {
+    const roster = receipts.filter(
+      (r) =>
+        (!f.state || status(r) === f.state) &&
+        (!filter || filter === r.teacher) &&
+        (!f.slot || r.slot === f.slot) &&
+        matchesSearch(label(person(r)), r.name, r.id),
+    );
+    const checked = validVisits.filter((a) => {
+      if (!within(a.date)) return false;
+      const r = find("Receipts", a.receipt);
+      if (!r) return !f.state && !f.slot && (!filter || filter === a.teacher) &&
+        matchesSearch(a.name, a.mid, a.sourceCourse, q && find("Members", a.mid)?.phone);
+      return (
+        within(a.date) &&
+        (!filter || filter === (a.teacher || r.teacher)) &&
+        (!f.slot || f.slot === (a.slot || r.slot)) &&
+        (!f.state || status(r) === f.state) &&
+        matchesSearch(label(person(r)), r.name, r.id)
+      );
+    });
+    const timings = Array.from(
+      new Set([
+        ...rows("Timings").map((r) => r.name),
+        ...receipts.map((r) => r.slot),
+        ...validVisits.map((a) => a.slot).filter(Boolean),
+      ]),
+    );
+    const stats = timings
+      .map((name) => ({
+        name,
+        count: roster.filter((r) => r.slot === name && status(r) === "Active")
+          .length,
+        visits: checked.filter(
+          (a) => (a.slot || find("Receipts", a.receipt)?.slot) === name,
+        ).length,
+      }))
+      .filter((s) => s.count || s.visits)
+      .sort((a, b) => b.count - a.count || b.visits - a.visits);
+    return (
+      <>
+        <div className="fields">
+          <label>
+            Instructor
+            <select value={filter} onChange={(e) => H(e.target.value)}>
+              <option value="">All instructors</option>
+              {staff.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {field("slot", "Time slot", timings, true)}
+          {field(
+            "state",
+            "Enrollment status",
+            ["Active", "Scheduled", "Deactive"],
+            true,
+          )}
+        </div>
+        {search}
+        {btn("Reset filters", () => navigate(page))}
+        {btn("Print report", () => window.print())}
+        <h2>Attendance period</h2>
+        {range}
+        <p>
+          {new Set(roster.map((r) => r.mid)).size} students · {roster.length}{" "}
+          enrollments · {checked.length} check-ins in period
+        </p>
+        {grid(
+          "Time slot|Active enrollments now|Check-ins in period",
+          stats,
+          (s) => [s.name, s.count, s.visits],
+          true,
+        )}
+        <h2>Assigned students</h2>
+        {grid(
+          "MID|Student|Phone|Instructor|Course|Status|Timing|Days|Start|End|Remaining|Sessions|",
+          roster,
+          (r) => [
+            r.mid,
+            person(r).name,
+            person(r).phone,
+            instructor(r),
+            r.name,
+            status(r),
+            r.slot,
+            r.days,
+            r.start,
+            r.end,
+            remaining(r),
+            r.sessions,
+            admin &&
+              btn("Reassign", () =>
+                go("Receipts", "edit", { ...r, receipt: r.id }),
+              ),
+          ],
+          true,
+        )}
+        <h2>Attendance in period</h2>
+        {grid(
+          "Date|MID|Student|Instructor|Time slot",
+          checked,
+          (a) => {
+            const r = find("Receipts", a.receipt)!;
+            return [
+              a.date,
+              a.mid,
+              a.name,
+              a.instructor || (r && instructor(r)),
+              a.slot || r?.slot || "Unrecorded",
+            ];
+          },
+          true,
+        )}
+      </>
+    );
+  }
+  function screen(): ReactNode {
+    if (page === "Overview")
+      return (
+        <>
+          <div className="metrics">
+            {[
+              ["Members", members.length, "Members"],
+              [
+                "Active members with receipts",
+                new Set(active.map((r) => r.mid)).size,
+                "Instructor report",
+              ],
+              [
+                "Attendance today",
+                validVisits.filter((a) => a.date === today).length,
+                "Attendance",
+              ],
+              ["Enquiry follow-ups", follow.length, "Enquiries"],
+              ["Renewal follow-ups", renew.length, "Receipts"],
+              [
+                "Balance · " +
+                  new Set(pending.map((r) => r.mid)).size +
+                  " customers",
+                money(
+                  sum(
+                    pending.map((r) => ({ v: due(r) })),
+                    "v",
+                  ),
+                ),
+                "Balance payment",
+              ],
+            ].map(([t, v, p]) => (
+              <button
+                key={t}
+                onClick={() => {
+                  navigate(String(p));
+                  if (p === "Enquiries") F({ stage: "Due" });
+                  if (p === "Receipts") patch({ renewals: true });
+                  if (p === "Instructor report") patch({ state: "Active" });
+                }}
+              >
+                {t}
+                <b>{v}</b>
+              </button>
+            ))}
+          </div>
+          {snapshots.length > 0 && (
+            <details className="profile-details">
+              <summary>Imported snapshot · {snapshots.filter(m => m.snapshotStatus === "Active").length} marked active · {money(sum(snapshots, "snapshotBalance"))} reported due</summary>
+              <p>These figures come from the member export. Live totals above use enrollment receipts. Unlinked attendance stays in the history.</p>
+              {grid("MID|Member|Reported end date|Reported balance", snapshots.filter(m => m.snapshotBalance), m =>
+                [m.id, m.name, m.snapshotEnd, money(m.snapshotBalance)], true)}
+              <h3>Historical balance payments · {money(sum(rows("BalanceHistory"), "paid"))}</h3>
+              {grid("Date|MID|Member|Source receipt|Paid", rows("BalanceHistory"), p =>
+                [p.date, p.mid, find("Members",p.mid)?.name, p.sourceReceipt, money(p.paid)], true)}
+            </details>
+          )}
+          {admin && (!courses.length || !staff.length) && (
+            <p>
+              Before enrollment, add an active course and register an instructor
+              under Staff registration.
+            </p>
+          )}
+          <h2>Outstanding payments</h2>
+          {grid("Member|Receipt|Outstanding|Next payment|", pending, (r) => [
+            label(person(r)),
+            r.id,
+            money(due(r)),
+            r.next || "—",
+            btn("Collect", () =>
+              go("Balance payment", "", {
+                receipt: r.id,
+                date: today,
+                mode: "Cash",
+              }),
+            ),
+          ])}
+          <h2>Enquiries due</h2>
+          {grid("Name|Phone|Follow-up|", follow, (r) => [
+            r.name,
+            r.phone,
+            r.follow,
+            btn("Follow up", () => edit("Enquiries", r)),
+          ])}
+          <h2>Memberships ending within 7 days or already finished</h2>
+          {grid("Member|Course|End date|Remaining|", renew, (r) => [
+            label(person(r)),
+            r.name,
+            r.end,
+            remaining(r),
+            btn("Renew", () =>
+              enroll(r.mid, courses.find((c) => c.id === r.course)?.id, r),
+            ),
+          ])}
+        </>
+      );
+    if (page === "Members" && mode === "cards" && member)
+      return (
+        <>
+          <h2>{label(member)}</h2>
+          {grid(
+            "Receipt|Course|Validity|Status|",
+            receipts.filter((r) => r.mid === member.id),
+            (r) => [
+              r.id,
+              r.name,
+              r.start + " – " + r.end,
+              status(r),
+              btn("View QR", () => show(r)),
+            ],
+          )}
+          {btn("Back to members", () => go("Members"))}
+        </>
+      );
+    if (schemas[page]) {
+      if (mode === "form")
+        return form(
+          schemas[page],
+          "Save",
+          save,
+        );
+      const keys = fields[page]?.split(" ") || [];
+      return (
+        <>
+          {(admin || ["Members", "Enquiries"].includes(page)) &&
+            btn(
+              page === "Members"
+                ? "Add member"
+                : page === "Enquiries"
+                  ? "Add enquiry"
+                  : "New",
+              () => edit(page),
+              true,
+            )}
+          {search}
+          {page === "Enquiries" && (
+            <>
+              <select value={filter} onChange={(e) => H(e.target.value)}>
+                <option value="date">Enquiry date</option>
+                <option value="follow">Next follow-up</option>
+              </select>
+              {field(
+                "stage",
+                "Enquiry status",
+                ["Open", "Due", "Converted"],
+                true,
+              )}
+              {range}
+            </>
+          )}
+          {grid(
+            ["ID", "Name", "Actions", ...keys, ...(page === "Members" && snapshots.length ? ["Imported status", "Imported end date", "Imported balance"] : [])].join("|"),
+            rows(page).filter(
+              (r) =>
+                page !== "Enquiries" ||
+                (within(r[filter || "date"]) &&
+                  (!f.stage ||
+                    (f.stage === "Due"
+                      ? follow.includes(r)
+                      : f.stage === "Open"
+                        ? !r.mid
+                        : !!r.mid))),
+            ),
+            (r) => [
+              r.id,
+              <>
+                {r.photo && <img src={r.photo} />}
+                {r.name}
+              </>,
+              <>
+                {page === "Members" && (
+                  <>
+                    {btn("Enroll", () => enroll(r.id))}
+                    {receipts.some((x) => x.mid === r.id) &&
+                      btn("Smart card", () =>
+                        go("Members", "cards", { mid: r.id }),
+                      )}
+                  </>
+                )}
+                {page === "Enquiries" &&
+                  r.mid &&
+                  btn("MID " + r.mid, () => {
+                    go("Members");
+                    Q(r.mid);
+                  })}
+                {page === "Enquiries" &&
+                  !r.mid &&
+                  btn("Convert", () => convert(r))}
+                {(admin || page === "Enquiries") &&
+                  btn("Edit", () => edit(page, r))}
+                {admin && btn("Delete", () => remove(r))}
+              </>,
+              ...keys.map((k) =>
+                k === "course" ? find("Courses", r.course)?.name : r[k],
+              ),
+              ...(page === "Members" && snapshots.length ? [r.snapshotStatus, r.snapshotEnd, r.snapshotBalance != null && money(r.snapshotBalance)] : []),
+            ],
+          )}
+        </>
+      );
+    }
+    if (page === "Enrollment")
+      return (
+        <>
+          {members.length > 0 && (
+            <div className="member-switch">
+              {btn("New member", () => patch({ newMember: true }), creating)}
+              {btn("Existing member", () => patch({ newMember: false }), !creating)}
+            </div>
+          )}
+          {!ready && <p>Course setup is incomplete. You can save a member now and enroll later.</p>}
+          {!creating && !ready ? null : form(
+            <>
+              {creating ? schemas.Members : <>
+              {field(
+                "memberSearch",
+                "Find by name, MID or phone",
+                "search",
+                true,
+                {
+                  onChange: (e: any) =>
+                    patch({ memberSearch: e.target.value, mid: "" }),
+                },
+              )}
+              {field(
+                "mid",
+                "Member",
+                options(
+                  members.filter((m) =>
+                    label(m)
+                      .toLowerCase()
+                      .includes((f.memberSearch || "").trim().toLowerCase()),
+                  ),
+                ),
+              )}
+              {member && (
+                <p>
+                  {label(member)}
+                  <br />
+                  {active
+                    .filter((r) => r.mid === member.id)
+                    .map((r) => r.name + " until " + r.end)
+                    .join(", ") || "No active enrollment"}
+                </p>
+              )}
+              </>}
+              {creating && ready && (
+                <label className="later">
+                  <input type="checkbox" checked={!!f.later}
+                    onChange={(e) => patch({ later: e.target.checked })} />
+                  Save member only and enroll later
+                </label>
+              )}
+              {withCourse && <>
+              <h2 className="form-section">Course and schedule</h2>
+              {field("course", "Course name", options(courses))}
+              {teacher}
+              {field(
+                "days",
+                "Days",
+                rows("Days").map((r) => r.name),
+              )}
+              {slots}
+              {field("start", "Start date", "date", false, { min: today })}
+              <p>
+                Receipt #{data.receipt} · {user!.name}
+                <br />
+                Previous balance{" "}
+                {money(
+                  sum(
+                    pending
+                      .filter((r) => r.mid === member?.id)
+                      .map((r) => ({ v: due(r) })),
+                    "v",
+                  ),
+                )}
+              </p>
+              {course && (
+                <>
+                  <p>
+                    Validity period · {course.days} days · {course.sessions}{" "}
+                    sessions
+                    <br />
+                    Ends {end} · Fees {money(+course.fees)}
+                  </p>
+                  {field(
+                    "discount",
+                    "Discount ₹ · max " + course.discount,
+                    "number",
+                    false,
+                    { max: course.discount },
+                  )}
+                  <p>
+                    GST {money(tax)} · Total {money(total)}
+                  </p>
+                  <h2 className="form-section">Payment</h2>
+                  {payment(total)}
+                </>
+              )}
+              </>}
+            </>,
+            creating ? (withCourse ? "Save member and enroll" : "Save member") : "Submit Enrollment",
+            () => {
+              if (creating) {
+                if (!f.name?.trim()) return alert("Enter a name");
+                if (members.some((m) => m.phone === f.phone &&
+                    m.name.trim().toLowerCase() === f.name.trim().toLowerCase()) &&
+                    !confirm("This name and phone already exist. Create another member?")) return;
+                if (!withCourse) {
+                  return commit(memberChanges(), () => {
+                    go("Members");
+                    Q(String(data.mid));
+                  }, { mid: data.mid + 1 });
+                }
+              }
+              if (
+                course &&
+                member &&
+                receipts.some(
+                  (r) =>
+                    r.mid === member.id &&
+                    r.course === course.id &&
+                    remaining(r) > 0 &&
+                    r.start <= end &&
+                    r.end >= f.start,
+                ) &&
+                !confirm(
+                  "This course overlaps an existing enrollment. Continue with a separate receipt?",
+                )
+              )
+                return;
+              if (course && member)
+                storeReceipt(
+                  {
+                    id: String(data.receipt),
+                    mid: member.id,
+                    member,
+                    name: course.name,
+                    course: f.course,
+                    fees: course.fees,
+                    discount: +f.discount,
+                    rate: company.gst,
+                    tax,
+                    total,
+                    sessions: +course.sessions,
+                    start: f.start,
+                    end,
+                    days: f.days,
+                    slot: f.slot,
+                    teacher: f.teacher,
+                    instructor: find("Staff", f.teacher)?.name,
+                    payments: [installment],
+                    next: f.next,
+                  },
+                  true,
+                );
+            },
+          )}
+        </>
+      );
+    if (page === "Balance payment" || page === "Validity extension") {
+      const pay = page === "Balance payment";
+      return (
+        <>
+          {search}
+          {form(
+            <>
+              {lookup(pay ? pending : receipts)}
+              {selected && (
+                <>
+                  <p>
+                    {label(person(selected))}
+                    <br />
+                    {selected.name} · {selected.start} to {selected.end}
+                    <br />
+                    {remaining(selected)} of {selected.sessions} left · Paid{" "}
+                    {money(sum(selected.payments, "paid"))} · Due{" "}
+                    {money(due(selected))}
+                  </p>
+                  {pay ? (
+                    payment(due(selected))
+                  ) : (
+                    <>
+                      {field("extra", "Extension days", "number", false, {
+                        min: 1,
+                        step: 1,
+                      })}
+                      {field("until", "End date", "date", false, {
+                        min: shift(selected.end, 1),
+                        value: shift(selected.end, +f.extra || 0),
+                        onChange: (e: any) =>
+                          patch({
+                            extra:
+                              (Date.parse(e.target.value) -
+                                Date.parse(selected.end)) /
+                              86400000,
+                          }),
+                      })}
+                      {field("reason", "Extension reason")}
+                    </>
+                  )}
+                </>
+              )}
+            </>,
+            pay ? "Record payment" : "Extend validity",
+            () => {
+              if (selected)
+                storeReceipt(
+                  pay
+                    ? {
+                        ...selected,
+                        payments: [...selected.payments, installment],
+                        next: f.next,
+                      }
+                    : {
+                        ...selected,
+                        end: shift(selected.end, +f.extra),
+                        reason: f.reason,
+                      },
+                );
+            },
+          )}
+        </>
+      );
+    }
+    if (page === "Attendance") {
+      const list = validVisits.filter(
+        (a) =>
+          within(a.date) &&
+          matchesSearch(
+            a.mid,
+            a.name,
+            find("Members", a.mid)?.phone,
+            a.receipt,
+          ),
+      );
+      const choices = receipts.filter(
+        (r) =>
+          r.mid === f.code?.trim() &&
+          remaining(r) &&
+          r.start <= f.date &&
+          r.end >= f.date,
+      );
+      return (
+        <>
+          {form(
+            <>
+              {f.notice && <p role="status">{f.notice}</p>}
+              <Scanner
+                onRead={(code) => {
+                  if (f.date && f.date <= today && !busy) checkIn(code);
+                  else alert("Choose a valid date");
+                }}
+              />
+              {field("code", "Scan QR or enter MID", "text", false, {
+                id: "scan",
+                autoFocus: true,
+              })}
+              {date}
+              {choices.length > 1 && lookup(choices)}
+            </>,
+            "Mark attendance",
+            () => checkIn(),
+          )}
+          {range}
+          {search}
+          <h2>{list.length} walk-ins</h2>
+          {grid(
+            "MID|Name|Date|Remaining|Sessions|Instructor|Timing|Receipt|",
+            list,
+            (a) => {
+              const r = find("Receipts", a.receipt)!;
+              return [
+                a.mid,
+                a.name,
+                a.date,
+                r ? remaining(r) : a.remaining,
+                r?.sessions ?? a.sessions,
+                a.instructor || (r && instructor(r)),
+                a.slot || r?.slot || a.inTime,
+                r?.id || "Unlinked",
+                admin && !a.sourceCourse && btn("Delete", () => remove(a)),
+              ];
+            },
+            true,
+          )}
+        </>
+      );
+    }
+    if (page === "Daily sales") {
+      const s = find("Sales", f.sale);
+      if (s)
+        return (
+          <>
+            <div className="paper">
+              <h2>{company.name}</h2>
+              <p>
+                Sale #{s.id} · {s.time} · {s.name} {s.phone}
+              </p>
+              {grid("Item|Price|Qty|Amount", s.lines, (l) => [
+                l.name,
+                money(+l.price),
+                l.qty,
+                money(l.amount),
+              ])}
+              <h2>Total {money(s.total)}</h2>
+            </div>
+            {btn("Print", () => window.print(), true)}
+            {btn("New sale", () => go(page))}
+          </>
+        );
+      return (
+        <>
+          {form(
+            <>
+              {name}
+              {phone}
+              {rows("Services").map((r) =>
+                field(
+                  "qty" + r.id,
+                  r.name + " · " + money(+r.price) + " × qty",
+                  "number",
+                  true,
+                  { step: 1 },
+                ),
+              )}
+            </>,
+            "Total & print · " + money(sum(lines, "amount")),
+            () => {
+              if (!lines.length) return alert("Enter a quantity");
+              commit(
+                {
+                  Sales: put("Sales", {
+                    name: f.name,
+                    phone: f.phone,
+                    date: today,
+                    time: new Date().toLocaleString(),
+                    lines,
+                    total: sum(lines, "amount"),
+                  }),
+                },
+                () => {
+                  go(page, "print", { sale: id });
+                  setTimeout(() => window.print(), 250);
+                },
+              );
+            },
+          )}
+          {admin && range}
+          <h2>
+            {admin ? "Sales in range" : "Today"} · {money(sum(sales, "total"))}
+          </h2>
+          {grid("Time|Name|Total|", sales, (r) => [
+            r.time,
+            r.name,
+            money(r.total),
+            btn("View", () => go(page, "print", { sale: r.id })),
+          ])}
+        </>
+      );
+    }
+    if (mode === "print" && selected) return ticket(selected);
+    if (mode === "edit" && selected)
+      return form(
+        <>
+          {teacher}
+          {slots}
+          {field("end", "End date", "date", false, {
+            min: [selected.start, ...visits(selected).map((a) => a.date)]
+              .sort()
+              .pop(),
+          })}
+        </>,
+        "Save receipt",
+        () =>
+          storeReceipt({
+            ...selected,
+            end: f.end,
+            slot: f.slot,
+            teacher: f.teacher,
+          }),
+      );
+    if (page === "Instructor report")
+      return <div className="report">{instructorReport()}</div>;
+
+    const list: Row[] = (
+      page === "Cancelled receipts"
+        ? rows("Receipts").filter((r) => r.cancel)
+        : f.renewals
+          ? renew
+          : receipts
+    )
+      .filter((r) => !filter || status(r) === filter)
+      .map((r) => ({ ...r, contact: label(person(r)) }));
+    return (
+      <>
+        {search}
+        <select value={filter} onChange={(e) => H(e.target.value)}>
+          <option value="">All statuses</option>
+          {["Active", "Scheduled", "Deactive"]
+            .map((x) => [x, x])
+            .map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+        </select>
+        {grid(
+          "MID · Member|Receipt|Actions|Status|Course|Start|End|Instructor|Timing|Left|Total|Due|Extension",
+          list,
+          (r) => [
+            r.contact,
+            r.id,
+            !r.cancel && (
+              <>
+                {btn("View QR", () => show(r))}
+                {admin && (
+                  <>
+                    {btn("Edit", () =>
+                      go("Receipts", "edit", { ...r, receipt: r.id }),
+                    )}
+                    {btn("Extend", () =>
+                      go("Validity extension", "", { receipt: r.id }),
+                    )}
+                    {btn("Delete", () => {
+                      if (confirm("Cancel receipt #" + r.id + "?"))
+                        commit(
+                          { Receipts: put("Receipts", { ...r, cancel: true }) },
+                          () => go("Cancelled receipts"),
+                        );
+                    })}
+                  </>
+                )}
+              </>
+            ),
+            status(r),
+            r.name,
+            r.start,
+            r.end,
+            instructor(r),
+            r.slot,
+            remaining(r),
+            money(r.total),
+            money(due(r)),
+            r.reason,
+          ],
+        )}
+      </>
+    );
+  }
+  function navigate(p: string) {
+    if (p === "Company") edit(p, company);
+    else if (p === "Password") edit(p);
+    else if (p === "Enrollment") enroll();
+    else
+      go(
+        p,
+        "",
+        p === "Attendance" || p === "Balance payment"
+          ? { date: today, mode: "Cash" }
+          : {},
+      );
+  }
+  const groups = [
+    [
+      "Workspace",
+      "Overview",
+      "Enquiries",
+      "Members",
+      "Attendance",
+      "Instructor report",
+    ],
+    [
+      "Payments",
+      "Receipts",
+      "Balance payment",
+      "Cancelled receipts",
+      "Daily sales",
+      ...(admin ? ["Validity extension"] : []),
+    ],
+    ...(admin
+      ? [
+          [
+            "Administration",
+            "Company",
+            "Courses",
+            "Staff",
+            "Users",
+            "Password",
+            "Days",
+            "Timings",
+            "Ratings",
+            "Services",
+          ],
+        ]
+      : []),
+  ];
+  return (
+    <div className="academy">
+      <aside>
+        {company.photo ? <img src={company.photo} /> : <Waves />}
+        <h2>{company.name}</h2>
+        {groups.map(([title, ...items]) => (
+          <div key={title}>
+            <small>{title}</small>
+            {items.map((p) => (
+              <button
+                key={p}
+                disabled={busy}
+                className={(page === "Enrollment" ? "Members" : page) === p ? "selected" : ""}
+                onClick={() => navigate(p)}
+              >
+                {titles[p] || p}
+              </button>
+            ))}
+          </div>
+        ))}
+      </aside>
+      <main>
+        <header>
+          {today} · Local workspace{" "}
+          <span>
+            {user!.name} · {user.role}{" "}
+            {btn("Sign out", () => {
+              login("");
+              go("Overview");
+            })}
+          </span>
+        </header>
+        <div className="bar">
+          <h1>{page === "Enrollment" ? (creating ? "Add member" : "Enroll member") : titles[page] || page}</h1>
+
+          {page === "Overview" && (
+            <>
+              {btn("Add enquiry", () => edit("Enquiries"))}
+              {btn("Add member", () => edit("Members"), true)}
+            </>
+          )}
+        </div>
+        <section key={page + mode}>{screen()}</section>
+      </main>
+    </div>
+  );
+}

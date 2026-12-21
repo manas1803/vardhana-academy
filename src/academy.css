@@ -1,0 +1,261 @@
+﻿.academy {
+  font:
+    15px "Segoe UI",
+    sans-serif;
+  color: #153247;
+}
+.academy aside {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: 232px;
+  background: #102c3b;
+  color: white;
+  padding: 22px 16px;
+  overflow: auto;
+}
+.academy small {
+  display: block;
+  color: #93bbca;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  margin: 24px 10px 8px;
+  font-size: 11px;
+}
+.academy main {
+  margin-left: 232px;
+  padding: 0 3vw 48px;
+}
+.academy header,
+.academy .bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.academy header {
+  justify-content: space-between;
+  border-bottom: 1px solid #dde6ea;
+  padding: 16px 0;
+  color: #546d7e;
+}
+.academy section {
+  background: white;
+  border-radius: 18px;
+  border: 1px solid #dfe8ec;
+  padding: 24px;
+  box-shadow: 0 4px 20px #142e4005;
+}
+.academy h1 {
+  flex: 1;
+  font-size: 28px;
+}
+.academy h2 {
+  font-size: 18px;
+  margin: 18px 0;
+}
+.academy button {
+  background: #eef5f6;
+  color: #195269;
+  border: 0;
+  border-radius: 8px;
+  margin: 3px;
+  padding: 10px 15px;
+  font-weight: 600;
+}
+.academy aside button {
+  display: block;
+  color: #d5e3eb;
+  background: none;
+  text-align: left;
+  width: 100%;
+  margin: 0;
+}
+.academy button.main,
+.academy aside button.selected,
+.academy button:hover {
+  background: #087f77;
+  color: white;
+}
+.academy .fields,
+.academy .metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+  gap: 20px;
+  margin-bottom: 24px;
+}
+.academy .metrics b {
+  display: block;
+  font-size: 26px;
+  margin-top: 8px;
+}
+.academy .form-section,
+.academy .profile-details,
+.academy .later {
+  grid-column: 1 / -1;
+}
+.academy .form-section {
+  border-top: 1px solid #cad9df;
+  padding-top: 16px;
+  margin: 0;
+  font-size: 18px;
+}
+.academy .member-switch {
+  margin-bottom: 18px;
+}
+.academy summary {
+  cursor: pointer;
+  color: #087f77;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.academy .later input {
+  display: inline-block;
+  width: auto;
+  vertical-align: middle;
+  accent-color: #087f77;
+}
+.academy label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+.academy .phone-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 12px;
+  background: #edf4f7;
+  border-radius: 8px;
+}
+.academy .phone-input input {
+  min-width: 0;
+}
+.academy input[readonly] {
+  background: #edf4f7;
+  color: #153247;
+  font-weight: 600;
+}
+.academy input,
+.academy textarea,
+.academy select {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  font: 15px "Segoe UI";
+  border: 1px solid #cad9df;
+  border-radius: 8px;
+  padding: 11px;
+  margin: 7px 0;
+  color: #18374a;
+  background: white;
+  outline-color: teal;
+}
+.academy .search {
+  max-width: 380px;
+}
+.academy img,
+.academy video {
+  max-width: 150px;
+  max-height: 110px;
+  display: block;
+  border-radius: 8px;
+}
+.academy td img {
+  max-width: 54px;
+}
+.academy p {
+  line-height: 1.7;
+  color: #516879;
+}
+.academy .scroll {
+  overflow: auto;
+  margin-top: 18px;
+}
+.academy td,
+.academy th {
+  padding: 12px;
+  white-space: nowrap;
+  text-align: left;
+}
+.academy td button {
+  padding: 6px 9px;
+  font-size: 13px;
+}
+.auth {
+  max-width: 630px;
+  margin: 8vh auto;
+}
+@media print {
+  body {
+    min-width: 0;
+    background: white;
+  }
+  .academy aside,
+  .academy header,
+  .academy main > .bar,
+  .academy button {
+    display: none;
+  }
+  .academy main {
+    margin: 0;
+  }
+  .academy section {
+    border: none;
+  }
+  .academy .scroll {
+    overflow: visible;
+  }
+}
+.academy .metrics button {
+  text-align: left;
+  padding: 20px;
+  line-height: 1.5;
+}
+.academy .metrics button:nth-child(3n + 2):not(:hover) {
+  background: #e6f6f2;
+  color: #116859;
+}
+.academy .metrics button:nth-child(3n):not(:hover) {
+  background: #f1effb;
+  color: #554193;
+}
+.academy [role="status"] {
+  background: #e3f8f3;
+  color: #09675e;
+  padding: 12px;
+  border-radius: 10px;
+}
+.academy video {
+  max-width: 100%;
+  max-height: 220px;
+}
+.academy td:has(button) {
+  white-space: normal;
+  min-width: 175px;
+}
+.academy tbody tr:hover {
+  background: #f7fafb;
+}
+.academy .report .fields {
+  margin-bottom: 10px;
+}
+@media print {
+  .academy .report td,
+  .academy .report th {
+    white-space: normal;
+    padding: 3px;
+    font-size: 9px;
+    min-width: 0;
+  }
+  .academy .report .fields {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .academy .report select,
+  .academy .report input {
+    padding: 2px;
+    font-size: 12px;
+  }
+  .academy .report tr {
+    break-inside: avoid;
+  }
+}

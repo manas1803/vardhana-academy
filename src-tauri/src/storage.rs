@@ -1,0 +1,176 @@
+use serde_json::Value;
+use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
+use tauri::Manager;
+
+async fn open(path: &std::path::Path) -> Result<SqliteConnection, String> {
+    let opts = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .foreign_keys(true);
+    let mut db = SqliteConnection::connect_with(&opts).await.map_err(err)?;
+    let v: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut db)
+        .await
+        .map_err(err)?;
+    match v {
+        0 => {
+            sqlx::raw_sql(include_str!("../../database/schema.sql"))
+                .execute(&mut db)
+                .await
+                .map_err(err)?;
+        }
+        1 => (),
+        _ => return Err("Unsupported database version".into()),
+    }
+    Ok(db)
+}
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+fn path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app.path().app_local_data_dir().map_err(err)?;
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    Ok(dir.join("academy.sqlite3"))
+}
+
+#[tauri::command]
+pub async fn load_local(app: tauri::AppHandle) -> Result<Option<Value>, String> {
+    read(&mut open(&path(&app)?).await?).await
+}
+async fn read(db: &mut SqliteConnection) -> Result<Option<Value>, String> {
+    let mut tx = db.begin().await.map_err(err)?;
+    let Some(meta): Option<String> = sqlx::query_scalar("SELECT meta FROM workspace WHERE id=1")
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(err)?
+    else {
+        return Ok(None);
+    };
+    let mut state: Value = serde_json::from_str(&meta).map_err(err)?;
+    macro_rules! load {
+        ($table:literal) => {{
+            let raw: String = sqlx::query_scalar(concat!(
+                "SELECT json_group_array(json(payload)) FROM (SELECT payload FROM ",
+                $table,
+                " ORDER BY rowid DESC)"
+            ))
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(err)?;
+            state["tables"][$table] = serde_json::from_str(&raw).map_err(err)?;
+        }};
+    }
+    load!("Members");
+    load!("Staff");
+    load!("Courses");
+    load!("Users");
+    load!("Enquiries");
+    load!("Receipts");
+    load!("Attendance");
+    load!("Company");
+    load!("Sales");
+    load!("Days");
+    load!("Timings");
+    load!("Ratings");
+    load!("Services");
+    load!("BalanceHistory");
+    tx.commit().await.map_err(err)?;
+    Ok(Some(state))
+}
+
+#[tauri::command]
+pub async fn save_local(
+    app: tauri::AppHandle,
+    meta: Value,
+    changes: Value,
+    expected: i64,
+) -> Result<(), String> {
+    write(&mut open(&path(&app)?).await?, meta, changes, expected).await
+}
+async fn write(
+    db: &mut SqliteConnection,
+    meta: Value,
+    changes: Value,
+    expected: i64,
+) -> Result<(), String> {
+    let mut tx = db.begin().await.map_err(err)?;
+    sqlx::query("PRAGMA defer_foreign_keys=ON")
+        .execute(&mut *tx)
+        .await
+        .map_err(err)?;
+    let old: Option<i64> =
+        sqlx::query_scalar("SELECT json_extract(meta,'$.version') FROM workspace WHERE id=1")
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(err)?;
+    if old.unwrap_or(-1) != expected {
+        return Err("Workspace changed. Reopen the app.".into());
+    }
+    sqlx::query("INSERT OR REPLACE INTO workspace(id,meta) VALUES(1,?)")
+        .bind(meta.to_string())
+        .execute(&mut *tx)
+        .await
+        .map_err(err)?;
+    macro_rules! save { ($table:literal) => {{
+        if let Some(rows)=changes.get($table){
+            if !rows.is_array(){return Err("Invalid table".into())}
+            let raw=rows.to_string();
+            sqlx::query(concat!("DELETE FROM ",$table," WHERE id NOT IN (SELECT json_extract(value,'$.id') FROM json_each(?))")).bind(&raw).execute(&mut *tx).await.map_err(err)?;
+            sqlx::query(concat!("INSERT INTO ",$table,"(payload) SELECT value FROM json_each(?) WHERE true ORDER BY key DESC ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE payload<>excluded.payload")).bind(raw).execute(&mut *tx).await.map_err(err)?;
+        }
+    }} }
+    save!("Members");
+    save!("Staff");
+    save!("Courses");
+    save!("Users");
+    save!("Enquiries");
+    save!("Receipts");
+    save!("Attendance");
+    save!("Company");
+    save!("Sales");
+    save!("Days");
+    save!("Timings");
+    save!("Ratings");
+    save!("Services");
+    save!("BalanceHistory");
+    tx.commit().await.map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn storage_roundtrip() {
+        tauri::async_runtime::block_on(async {
+            let mut db = open(std::path::Path::new(":memory:")).await.unwrap();
+            let rows = json!({"Members":[{"id":"1000","name":"Sample"}],"Staff":[{"id":"1"}],
+                "Courses":[{"id":"1"}],"Receipts":[{"id":"1","mid":"1000","course":"1","teacher":"1","payments":[{"paid":25}]}],
+                "Attendance":[{"id":"1","receipt":"1","teacher":"1","date":"2026-12-21","mid":"1000"}]});
+            write(&mut db,json!({"version":1}),rows.clone(),-1).await.unwrap();
+            assert!(write(&mut db,json!({"version":2}),json!({}),0).await.is_err());
+            assert!(write(&mut db,json!({"version":2}),json!({"Members":[]}),1).await.is_err());
+            let state = read(&mut db).await.unwrap().unwrap();
+            assert_eq!(state["version"],1);
+            assert_eq!(state["tables"]["Members"],rows["Members"]);
+            let cents:i64=sqlx::query_scalar("SELECT paise FROM payments").fetch_one(&mut db).await.unwrap();
+            assert_eq!(cents,2500);
+        });
+    }
+    #[test]
+    #[ignore = "requires imported local records"]
+    fn verify_import_copy() {
+        tauri::async_runtime::block_on(async {
+            let path=std::path::Path::new("../database/Vardhana.sqlite3");
+            let mut db=open(path).await.unwrap();
+            let state=read(&mut db).await.unwrap().unwrap();
+            assert_eq!(state["tables"]["Attendance"].as_array().unwrap().len(),18169);
+            assert_eq!(state["tables"]["Members"].as_array().unwrap().len(),1797);
+            let mut scratch=open(std::path::Path::new(":memory:")).await.unwrap();
+            write(&mut scratch,json!({"version":1}),state["tables"].clone(),-1).await.unwrap();
+            let saved=read(&mut scratch).await.unwrap().unwrap();
+            assert_eq!(saved["tables"],state["tables"]);
+        });
+    }
+}
