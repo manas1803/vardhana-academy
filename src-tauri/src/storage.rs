@@ -2,7 +2,7 @@ use serde_json::Value;
 use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
 use tauri::Manager;
 
-async fn open(path: &std::path::Path) -> Result<SqliteConnection, String> {
+pub(crate) async fn open(path: &std::path::Path) -> Result<SqliteConnection, String> {
     let opts = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -22,12 +22,22 @@ async fn open(path: &std::path::Path) -> Result<SqliteConnection, String> {
         1 => (),
         _ => return Err("Unsupported database version".into()),
     }
+    let legacy: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='welcome_message' AND sql LIKE '%waConsent%')"
+    ).fetch_one(&mut db).await.map_err(err)?;
+    let mut tx = db.begin().await.map_err(err)?;
+    if legacy {
+        sqlx::raw_sql("DROP TRIGGER IF EXISTS welcome_message; DROP TRIGGER IF EXISTS withdraw_permission; DROP VIEW IF EXISTS message_context; ")
+            .execute(&mut *tx).await.map_err(err)?;
+    }
+    sqlx::raw_sql(include_str!("messaging.sql")).execute(&mut *tx).await.map_err(err)?;
+    tx.commit().await.map_err(err)?;
     Ok(db)
 }
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
-fn path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+pub(crate) fn path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     let dir = app.path().app_local_data_dir().map_err(err)?;
     std::fs::create_dir_all(&dir).map_err(err)?;
     Ok(dir.join("academy.sqlite3"))
@@ -105,6 +115,11 @@ async fn write(
             .map_err(err)?;
     if old.unwrap_or(-1) != expected {
         return Err("Workspace changed. Reopen the app.".into());
+    }
+    if let Some(members) = changes.get("Members") {
+        let missing: i64 = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Members WHERE id NOT IN (SELECT json_extract(value,'$.id') FROM json_each(?) WHERE json_extract(value,'$.id') IS NOT NULL))")
+            .bind(members.to_string()).fetch_one(&mut *tx).await.map_err(err)?;
+        if missing != 0 { return Err("Use password-confirmed permanent deletion.".into()); }
     }
     sqlx::query("INSERT OR REPLACE INTO workspace(id,meta) VALUES(1,?)")
         .bind(meta.to_string())

@@ -1,6 +1,16 @@
 # Vardhana Academy Management System
 
+[Free WhatsApp sharing and optional provider setup](Messaging-setup.md)
+
 Cross-platform offline-first desktop application for Windows and Linux.
+
+## Managing members
+
+Administrators can use **Members** to manage an individual MID.
+
+- **Deactivate** blocks check-ins, new enrollments and reminders. History and balances remain available. Course dates continue to run.
+- **Reactivate** restores access under the existing course dates and remaining sessions. Use the inactive filter to find the member.
+- **Permanently delete** requires confirmation and the signed-in administrator's password. This removes linked local records including receipts, balances, attendance, converted enquiries and message logs. Other MIDs sharing the phone number are preserved. Existing backups, exported PDFs, original spreadsheets and delivered messages remain outside the deletion.
 
 ## Stack
 - Tauri 2 + Rust

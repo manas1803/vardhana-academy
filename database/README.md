@@ -35,3 +35,15 @@ The attendance column marked Course ID contains 1,888 values. Only two records m
 [View the relationship diagram](relationships.svg) and [SQLite DDL](schema.sql). Application tables retain the original app record as JSON with indexed, generated relational columns. Foreign keys and unique constraints check relationships and daily attendance. The payments view expands receipt installments and combines them with historical payments in integer paise. For reporting, check origin and cancellation. The workspace row tracks counters and revision. Desktop saves use transactions and reject stale revisions. The source archive includes file hashes, headers and nonempty cell values by original Excel row number.
 
 The import script targets these four specific Sheet1 layouts and checks expected coverage. It is not a generic Excel importer. From the project root with Python 3.12, use `python database/import_academy.py <workbook-folder> <new-output.sqlite3>` to reconstruct a separate snapshot. The script refuses existing outputs. The snapshot contains no administrator credentials. Never commit personal databases to version control.
+
+## FewTablesForDbDesign supplement
+
+The refreshed snapshot includes ten staff and ten sales services. The two staff screenshots were matched by row order. Blank dates and unavailable emails are left unset. Prices and names follow the screenshots.
+
+| Reference table | Rows | Purpose |
+|---|---:|---|
+| LegacyProfiles | 10 | Old usernames, names, roles and phones for review. No login access or passwords. |
+| LegacyPackages | 22 | Complete visible package rows with original duration labels, fees and discounts. Session counts need verification before enrollment. |
+| PendingServices | 1 | Truncated service name with its visible price. |
+
+For a newly rebuilt spreadsheet snapshot, run `python database/import_reference.py database/Vardhana.sqlite3` from the project root with the private transcription beside the script. This creates a backup and skips an already imported supplement. The prepared snapshot already includes the supplement.

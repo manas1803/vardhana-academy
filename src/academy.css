@@ -259,3 +259,24 @@
     break-inside: avoid;
   }
 }
+.academy .wa-panel {
+  margin: 12px 0;
+  padding: 16px 20px;
+  background: #ecf8f4;
+  border: 1px solid #bddfd6;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.academy .wa-panel h3 { margin: 0 0 8px; }
+.academy .wa-panel a { color: #075c58; display: inline-block; margin: 4px 0 8px; }
+.academy .wa-panel p { margin: 8px 0; }
+@media print {
+  .academy .wa-panel { display: none; }
+}
+.academy .member-filter {max-width: 300px; margin: 12px 0;}
+.academy .member-inactive {display:block; color:#955400; margin-top:5px;}
+.academy .member-delete {max-width:600px; line-height:1.6;}
+.academy .member-delete input {margin:6px 0 14px;}
+.academy .member-delete h2, .academy .member-delete [role="alert"] {color:#a22b23;}
+.academy button.danger {color:#9b2720; background:#fff0ee;}
+.academy button.danger:hover,.academy .member-delete button.danger {color:white; background:#a22b23;}

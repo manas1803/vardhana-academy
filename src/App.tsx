@@ -1,9 +1,10 @@
 import Scanner from "./Scanner";
+import Messaging from "./Messaging";
+import WhatsApp, { openChat } from "./WhatsApp";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { get, update } from "idb-keyval";
 import { QRCodeSVG } from "qrcode.react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { Waves } from "lucide-react";
 import "./academy.css";
 
@@ -208,6 +209,7 @@ function Picture({
   );
 }
 export default function App() {
+  const [channels, setChannels] = useState({wa:false,sms:false});
   const [db, setDB] = useState<DB>(),
     [uid, login] = useState(""),
     [page, P] = useState("Overview"),
@@ -221,6 +223,8 @@ export default function App() {
     [error, E] = useState("");
   const today = localDay();
   useEffect(() => {
+    if (isTauri()) invoke<{wa:boolean;sms:boolean}>("messaging",{action:"mode",params:null})
+      .then(setChannels).catch(()=>E("Unable to check messaging settings."));
     openWorkspace()
       .then((d) => setDB(prepareLocalData(d || initial)))
       .catch(() => E("Local database unavailable. Reopen the app."));
@@ -236,6 +240,8 @@ export default function App() {
     admin = user?.role === "Admin",
     company = rows("Company")[0],
     members = rows("Members"),
+    enabledMembers = members.filter(m => !m.inactive),
+    inactiveIds = new Set(members.filter(m => m.inactive).map(m => m.id)),
     courses = rows("Courses").filter((r) => r.status === "Active"),
     staff = rows("Staff").filter((r) => r.role === "Instructor");
   const setup = !users.length;
@@ -264,7 +270,7 @@ export default function App() {
       date: today,
       status: "Active",
       discount: 0,
-      sms: "Yes",
+      sms: "No",
       role: p === "Users" ? "User" : "Instructor",
       ...r,
     });
@@ -316,6 +322,7 @@ export default function App() {
   const status = (r: Row) =>
     r.cancel
       ? "Cancelled"
+      : inactiveIds.has(r.mid) ? "Member inactive"
       : remaining(r) <= 0 || today > r.end
         ? "Deactive"
         : today < r.start
@@ -388,6 +395,7 @@ export default function App() {
                 const local = digits.replace(/^91(?=\d{10}$)/, "");
                 patch({
                   [k]: local ? "+91" + local : "",
+                  ...(page==="Members" || f.newMember ? {smsConsent:null,sms:"No"} : {}),
                   ...(f.newMember ? { enquiry: "" } : {}),
                 });
               }}
@@ -579,7 +587,6 @@ export default function App() {
         ["Social media", "Friends", "Referral", "Other"],
         true,
       ),
-      field("ref", "Referral person", options(members), true),
       field("course", "Enquiry for", options(courses)),
       field(
         "rating",
@@ -609,7 +616,7 @@ export default function App() {
         Member ID · {f.id || data.mid}
         {f.enquiry && " · Enquiry #" + f.enquiry}
       </p>,
-      phone,
+      field("phone","Contact number (Please provide WhatsApp number)", "tel"),
       !f.id && matches.length > 0 && (
         <label key="match">
           Add from enquiry
@@ -632,7 +639,13 @@ export default function App() {
       ),
       name,
       creating ? field("joined", "Joining date", "date", false, { max: today }) : date,
-      field("sms", "SMS facility", ["Yes", "No"]),
+      channels.sms && <label key="permission" className="later">
+        <input type="checkbox" disabled={!/^\+91\d{10}$/.test(f.phone || "")}
+          checked={!!f.phone && f.smsConsent===f.phone}
+          onChange={e=>patch({smsConsent:e.target.checked ? f.phone : null,
+            sms:e.target.checked?"Yes":"No"})}/>
+        SMS · attendance and daily renewal countdown
+      </label>,
       <details key="details" className="profile-details" open={!creating}>
         <summary>Additional details and photo</summary>
         <div className="fields">
@@ -658,18 +671,20 @@ export default function App() {
       gender: r.gender,
       photo: r.photo,
       enquiry: r.id,
+       smsConsent:null, sms:"No",
       course: courses.find((c) => c.id === r.course)?.id || "",
     };
     if (creating) patch(profile);
     else edit("Members", profile);
   }
   function enroll(mid = "", course = "", renewal?: Row, profile?: Row) {
+    if (inactiveIds.has(mid)) return alert("Reactivate this member before enrollment.");
     go("Enrollment", "form", {
       mid,
       course,
-      newMember: !!profile || !members.length,
+      newMember: !!profile || !enabledMembers.length,
       joined: today,
-      sms: "Yes",
+      sms: "No",
       ...profile,
       start:
         renewal && remaining(renewal) > 0 && renewal.end >= today
@@ -713,15 +728,56 @@ export default function App() {
       () => go(page === "Company" ? "Overview" : page),
     );
   }
+  function toggleMember(m: Row) {
+    if (!admin || busy) return;
+    const action = m.inactive ? "Reactivate" : "Deactivate";
+    const effect = m.inactive
+      ? "Existing dates and session balances still apply."
+      : "Attendance, enrollment and reminders will stop. History and balances will be kept. Course dates will continue to run.";
+    if (!confirm(action+" "+m.name+" (MID "+m.id+")?\n\n"+effect)) return;
+    commit({Members:put("Members",{...m,inactive:!m.inactive})},()=>{
+      H("");
+      F({notice:m.name+(m.inactive?" reactivated.":" deactivated.")});
+    });
+  }
+  async function permanentlyDelete(m: Row, password: string) {
+    if (!admin || !user || busy || !password || mode!=="delete" || m.id!==f.mid) return;
+    S(true);
+    E("");
+    const mid=m.id;
+    const tables={...data.tables,Members:members.filter(x=>x.id!==mid),
+      Receipts:rows("Receipts").filter(x=>x.mid!==mid),
+      Attendance:rows("Attendance").filter(x=>x.mid!==mid),
+      BalanceHistory:rows("BalanceHistory").filter(x=>x.mid!==mid),
+      Enquiries:enquiries.filter(x=>x.mid!==mid).map(x=>x.ref===mid?{...x,ref:undefined}:x)};
+    const next={...data,version:data.version+1,tables};
+    try {
+      if(isTauri()){
+        await invoke("delete_member",{mid,uid,password,expected:data.version});
+      }else{
+        if(await digest(password,user.salt)!==user.hash){
+          E("Incorrect administrator password.");
+          return;
+        }
+        await update<DB>(key,old=>{
+          if(old?.version!==data.version)throw Error("Workspace changed");
+          return next;
+        });
+      }
+      setDB(next);
+      go("Members","",{notice:"MID "+mid+" permanently deleted."});
+    } catch(e) {
+      E(typeof e==="string"?e:"Deletion failed. Reopen the app to check the latest records.");
+    } finally {S(false);}
+  }
   function remove(r: Row) {
-    if (!admin || (page === "Users" && r.id === uid)) return;
+    if (!admin || page==="Members" || (page === "Users" && r.id === uid)) return;
     if (
-      (page === "Members" && ["Receipts", "Attendance", "BalanceHistory"].some(k => rows(k).some(x => x.mid === r.id))) ||
       (page === "Staff" && ["Receipts", "Attendance"].some(k => rows(k).some(x => x.teacher === r.id))) ||
       (page === "Courses" && ["Receipts", "Enquiries"].some(k => rows(k).some(x => x.course === r.id)))
     )
       return alert(
-        "This record is still linked. Keep it or deactivate the course.",
+        page==="Staff" ? "This staff member has enrollment or attendance history." : "This course has linked records. You can deactivate the course instead.",
       );
     if (
       confirm(
@@ -737,13 +793,6 @@ export default function App() {
       commit(
         {
           [page]: rows(page).filter((x) => x.id !== r.id),
-          ...(page === "Members"
-            ? {
-                Enquiries: enquiries.map((e) =>
-                  e.mid === r.id ? { ...e, mid: undefined } : e,
-                ),
-              }
-            : {}),
         },
         () => (page === "Attendance" ? F({ date: today }) : navigate(page)),
       );
@@ -754,6 +803,7 @@ export default function App() {
       id: String(data.mid), name: f.name, phone: f.phone, date: f.joined,
       address: f.address, gender: f.gender, occupation: f.occupation,
       gstin: f.gstin, trade: f.trade, age: f.age, sms: f.sms,
+      smsConsent:f.smsConsent,
       photo: f.photo, enquiry: f.enquiry,
     } : find("Members", f.mid);
   function memberChanges(): Record<string, Row[]> {
@@ -943,7 +993,6 @@ export default function App() {
     Enquiries: "Enquiries",
   };
   const fields: Record<string, string> = {
-    Members: "phone date gender address age occupation sms gstin trade",
     Enquiries: "phone date gender course rating follow comment executive mid",
     Courses: "days sessions fees discount status",
     Staff: "role phone date email salary",
@@ -952,6 +1001,26 @@ export default function App() {
   };
   const qr = (r: Row) => "VA-" + r.mid + "-" + r.id;
   const instructor = (r: Row) => find("Staff", r.teacher)?.name || r.instructor;
+  function permittedPhone(m:Row) {
+    return !m.inactive && m.phone && /^\+91\d{10}$/.test(m.phone) ? m.phone : "";
+  }
+  function updateDraft(r:Row) {
+    const m=person(r);
+    const phone=permittedPhone(m);
+    if (!phone || r.cancel || channels.sms) return null;
+    const days=Math.round((Date.parse(r.end)-Date.parse(today))/86400000);
+    const validity=days<0 ? "Validity ended on "+r.end+"." :
+      days===0 ? "Today is the last day of validity." :
+      days+" day"+(days===1?"":"s")+" until expiry on "+r.end+".";
+    const text=[
+      "Hi "+m.name+",",
+      "Attendance recorded on "+today+".",
+      r.name+" · MID "+r.mid,
+      remaining(r)+" sessions remaining. "+validity,
+      company.name
+    ].join("\n");
+    return btn("WhatsApp update",()=>openChat(phone,text));
+  }
   function ticket(r: Row) {
     const m = person(r);
     const message = [
@@ -980,19 +1049,10 @@ export default function App() {
       due(r) ? "Next payment " + (r.next || "—") : "",
       "Card ID " + qr(r),
     ].join("\n");
-    function share() {
-      if (!m.phone) return alert("Add a contact number to the member profile first.");
-      const url =
-        "https://wa.me/" +
-        m.phone.replace(/\D/g, "") +
-        "?text=" +
-        encodeURIComponent(message);
-      if ("__TAURI_INTERNALS__" in window)
-        openUrl(url).catch(() => alert("Could not open WhatsApp"));
-      else window.open(url, "_blank", "noopener");
-    }
     return (
       <>
+        {!r.cancel &&
+          <WhatsApp key={qr(r)} member={m} receipt={r} company={company} instructor={instructor(r)} phone={permittedPhone(m)} active={channels.wa}/>}
         <div className="paper">
           {company.photo && <img src={company.photo} />}
           <h2>{company.name}</h2>
@@ -1018,18 +1078,20 @@ export default function App() {
             ))}
         </div>
         {btn("Print receipt & QR card", () => window.print(), true)}
-        {btn("Share text via WhatsApp", share)}
+
         {btn("All receipts", () => go("Receipts"))}
         {status(r) === "Active" &&
           btn("Go to attendance", () =>
             go("Attendance", "", { code: qr(r), date: today }),
           )}
+
       </>
     );
   }
   function checkIn(scanned?: string) {
     const code = (scanned || f.code || "").trim(),
       mid = code.startsWith("VA-") ? code.split("-")[1] : code;
+    if (inactiveIds.has(mid)) return alert("This member is inactive. Ask an administrator to reactivate them.");
     const eligible = receipts.filter(
       (r) =>
         r.mid === mid &&
@@ -1093,7 +1155,7 @@ export default function App() {
   const renew = receipts
     .filter(
       (r) =>
-        find("Members", r.mid) && (r.end <= shift(today, 7) || !remaining(r)),
+        !inactiveIds.has(r.mid) && find("Members", r.mid) && (r.end <= shift(today, 7) || !remaining(r)),
     )
     .filter(
       (r) =>
@@ -1170,7 +1232,7 @@ export default function App() {
           {field(
             "state",
             "Enrollment status",
-            ["Active", "Scheduled", "Deactive"],
+            ["Active", "Scheduled", "Deactive", "Member inactive"],
             true,
           )}
         </div>
@@ -1233,6 +1295,7 @@ export default function App() {
     );
   }
   function screen(): ReactNode {
+    if (page === "Messaging" && admin) return <Messaging onMode={setChannels} />;
     if (page === "Overview")
       return (
         <>
@@ -1322,12 +1385,41 @@ export default function App() {
             r.name,
             r.end,
             remaining(r),
-            btn("Renew", () =>
+            <>{btn("Renew", () =>
               enroll(r.mid, courses.find((c) => c.id === r.course)?.id, r),
-            ),
+            )}</>,
           ])}
         </>
       );
+    if (page==="Members" && mode==="delete" && member && admin) {
+      const count=(table:string)=>rows(table).filter(r=>r.mid===member.id).length;
+      const linked=rows("Receipts").filter(r=>r.mid===member.id);
+      return <form className="member-delete" onSubmit={e=>{
+        e.preventDefault();
+        const input=e.currentTarget.elements.namedItem("adminPassword") as HTMLInputElement;
+        const password=input.value;
+        input.value="";
+        void permanentlyDelete(member,password);
+      }}>
+        <h2>Permanently delete {member.name}?</h2>
+        <strong>MID {member.id} · {member.phone || "No phone recorded"}</strong>
+        <p>This removes the member and these records from the local database.</p>
+        <ul>
+          <li>{linked.length} enrollment receipts, including cancelled receipts</li>
+          <li>{linked.reduce((n,r)=>n+r.payments.length,0)} receipt payments and {count("BalanceHistory")} historical payments</li>
+          <li>{count("Attendance")} attendance records</li>
+          <li>{count("Enquiries")} linked enquiries</li>
+        </ul>
+        <p>Linked message history and imported source rows will also be removed. Existing backups, spreadsheets and exported PDFs will remain.</p>
+        <p><strong>This cannot be undone.</strong> Deactivate the member instead to retain their history.</p>
+        <label>Administrator password ({user!.login})
+          <input name="adminPassword" type="password" autoComplete="current-password" required disabled={busy}/>
+        </label>
+        {error && <p role="alert">{error}</p>}
+        {btn("Cancel",()=>go("Members"))}
+        <button className="danger" disabled={busy}>{busy?"Deleting…":"Confirm permanent deletion"}</button>
+      </form>;
+    }
     if (page === "Members" && mode === "cards" && member)
       return (
         <>
@@ -1354,6 +1446,27 @@ export default function App() {
           save,
         );
       const keys = fields[page]?.split(" ") || [];
+      const summaries = new Map<string, { course: Row; balance: number }>();
+      if (page === "Members") {
+        const priority = (r: Row) => status(r) === "Active" ? 2 : status(r) === "Scheduled" ? 1 : 0;
+        for (const r of receipts) {
+          const summary = summaries.get(r.mid) ?? { course: r, balance: 0 };
+          const current = summary.course;
+          if (priority(r) > priority(current) ||
+              (priority(r) === priority(current) && r.end > current.end)) summary.course = r;
+          summary.balance += Math.max(0, due(r));
+          summaries.set(r.mid, summary);
+        }
+      }
+      function memberCells(m: Row) {
+        const summary = summaries.get(m.id);
+        const state = m.inactive ? "Inactive" : summary ? status(summary.course) : m.snapshotStatus || "Not enrolled";
+        return [
+          summary?.course.end || m.snapshotEnd || "—",
+          money(round(summary?.balance ?? m.snapshotBalance ?? 0)),
+          m.inactive ? <strong className="member-inactive">Inactive</strong> : state,
+        ];
+      }
       return (
         <>
           {(admin || ["Members", "Enquiries"].includes(page)) &&
@@ -1367,6 +1480,16 @@ export default function App() {
               true,
             )}
           {search}
+          {page==="Members" && admin && <>
+            <label className="member-filter">Member status
+              <select value={filter} onChange={e=>H(e.target.value)}>
+                <option value="">All members</option>
+                <option value="enabled">Enabled</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </label>
+            {f.notice && <p role="status">{f.notice}</p>}
+          </>}
           {page === "Enquiries" && (
             <>
               <select value={filter} onChange={(e) => H(e.target.value)}>
@@ -1383,9 +1506,10 @@ export default function App() {
             </>
           )}
           {grid(
-            ["ID", "Name", "Actions", ...keys, ...(page === "Members" && snapshots.length ? ["Imported status", "Imported end date", "Imported balance"] : [])].join("|"),
+            ["ID", "Name", ...(page === "Members" ? ["End date", "Balance", "Status"] : []), "Actions", ...keys].join("|"),
             rows(page).filter(
               (r) =>
+                page==="Members" ? (admin ? (!filter || !!r.inactive===(filter==="inactive")) : !r.inactive) :
                 page !== "Enquiries" ||
                 (within(r[filter || "date"]) &&
                   (!f.stage ||
@@ -1401,11 +1525,12 @@ export default function App() {
                 {r.photo && <img src={r.photo} />}
                 {r.name}
               </>,
+              ...(page === "Members" ? memberCells(r) : []),
               <>
                 {page === "Members" && (
                   <>
-                    {btn("Enroll", () => enroll(r.id))}
-                    {receipts.some((x) => x.mid === r.id) &&
+                    {!r.inactive && btn("Enroll", () => enroll(r.id))}
+                    {summaries.has(r.id) &&
                       btn("Smart card", () =>
                         go("Members", "cards", { mid: r.id }),
                       )}
@@ -1422,12 +1547,15 @@ export default function App() {
                   btn("Convert", () => convert(r))}
                 {(admin || page === "Enquiries") &&
                   btn("Edit", () => edit(page, r))}
-                {admin && btn("Delete", () => remove(r))}
+                {admin && (page==="Members" ? <>
+                  {btn(r.inactive?"Reactivate":"Deactivate",()=>toggleMember(r))}
+                  <button type="button" className="danger" disabled={busy}
+                    onClick={()=>go("Members","delete",{mid:r.id})}>Permanently delete</button>
+                </> : btn("Delete", () => remove(r)))}
               </>,
               ...keys.map((k) =>
                 k === "course" ? find("Courses", r.course)?.name : r[k],
               ),
-              ...(page === "Members" && snapshots.length ? [r.snapshotStatus, r.snapshotEnd, r.snapshotBalance != null && money(r.snapshotBalance)] : []),
             ],
           )}
         </>
@@ -1436,7 +1564,7 @@ export default function App() {
     if (page === "Enrollment")
       return (
         <>
-          {members.length > 0 && (
+          {enabledMembers.length > 0 && (
             <div className="member-switch">
               {btn("New member", () => patch({ newMember: true }), creating)}
               {btn("Existing member", () => patch({ newMember: false }), !creating)}
@@ -1460,7 +1588,7 @@ export default function App() {
                 "mid",
                 "Member",
                 options(
-                  members.filter((m) =>
+                  enabledMembers.filter((m) =>
                     label(m)
                       .toLowerCase()
                       .includes((f.memberSearch || "").trim().toLowerCase()),
@@ -1563,6 +1691,7 @@ export default function App() {
                 )
               )
                 return;
+              if (member?.inactive) return alert("Reactivate this member before enrollment.");
               if (course && member)
                 storeReceipt(
                   {
@@ -1599,7 +1728,7 @@ export default function App() {
           {search}
           {form(
             <>
-              {lookup(pay ? pending : receipts)}
+              {lookup(pay ? pending : receipts.filter(r=>!inactiveIds.has(r.mid)))}
               {selected && (
                 <>
                   <p>
@@ -1670,6 +1799,7 @@ export default function App() {
       );
       const choices = receipts.filter(
         (r) =>
+          !inactiveIds.has(r.mid) &&
           r.mid === f.code?.trim() &&
           remaining(r) &&
           r.start <= f.date &&
@@ -1713,7 +1843,10 @@ export default function App() {
                 a.instructor || (r && instructor(r)),
                 a.slot || r?.slot || a.inTime,
                 r?.id || "Unlinked",
-                admin && !a.sourceCourse && btn("Delete", () => remove(a)),
+                <>
+                  {r && a.date===today && !a.sourceCourse && updateDraft(r)}
+                  {admin && !a.sourceCourse && btn("Delete", () => remove(a))}
+                </>,
               ];
             },
             true,
@@ -1831,7 +1964,7 @@ export default function App() {
         {search}
         <select value={filter} onChange={(e) => H(e.target.value)}>
           <option value="">All statuses</option>
-          {["Active", "Scheduled", "Deactive"]
+          {["Active", "Scheduled", "Deactive", "Member inactive"]
             .map((x) => [x, x])
             .map(([k, v]) => (
               <option key={k} value={k}>
@@ -1853,7 +1986,7 @@ export default function App() {
                     {btn("Edit", () =>
                       go("Receipts", "edit", { ...r, receipt: r.id }),
                     )}
-                    {btn("Extend", () =>
+                    {!inactiveIds.has(r.mid) && btn("Extend", () =>
                       go("Validity extension", "", { receipt: r.id }),
                     )}
                     {btn("Delete", () => {
@@ -1920,6 +2053,7 @@ export default function App() {
             "Courses",
             "Staff",
             "Users",
+            "Messaging",
             "Password",
             "Days",
             "Timings",

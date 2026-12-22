@@ -10,3 +10,5 @@ database/__pycache__/
 .qa/*.log
 .qa/sql-*.txt
 *.xlsx
+database/*.private.json
+.qa/pdf-tools/

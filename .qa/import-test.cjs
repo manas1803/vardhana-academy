@@ -15,7 +15,7 @@ db.close();
  const errors=[];
  p.on('pageerror',e=>errors.push(e.message));
  await p.goto(require('node:url').pathToFileURL(require('node:path').resolve('database/relationships.svg')).href);
- await p.screenshot({path:'database/relationships.png'});
+ if(process.env.UPDATE_DIAGRAM) await p.screenshot({path:'database/relationships.png'});
  await p.goto('http://localhost:5188');
  await p.getByLabel('User ID').waitFor();
  await p.evaluate(async data=>new Promise((resolve,reject)=>{
@@ -41,6 +41,11 @@ db.close();
  await click('Members');
  await p.getByPlaceholder(/Search by name/).fill('2187');
  await p.getByRole('cell',{name:'2187',exact:true}).waitFor();
+ assert.deepEqual(await p.locator('thead th').allTextContents(),['ID','Name','End date','Balance','Status','Actions']);
+ const member=state.tables.Members.find(m=>m.snapshotBalance>0&&!state.tables.Receipts.some(r=>r.mid===m.id));
+ await p.getByPlaceholder(/Search by name/).fill(member.id);
+ const row=p.getByRole('cell',{name:member.id,exact:true}).locator('..');
+ assert.deepEqual((await row.locator('td').allTextContents()).slice(2,5),[member.snapshotEnd,'₹'+member.snapshotBalance.toLocaleString('en-IN'),member.snapshotStatus]);
  assert.equal(errors.length,0);
  console.log('Imported overview, history, instructor report and member lookup passed.',expected,'visits');
  }finally{await browser.close()}
