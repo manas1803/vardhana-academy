@@ -27,6 +27,18 @@ db.close();
  const click=name=>p.getByRole('button',{name,exact:true}).first().click();
  await fill('Name','QA');await fill('Contact number','9876543210');await fill('Password','testdemo');await fill('Confirm','testdemo');
  await click('Create administrator');
+ await click('Receipts');
+ const receipts=p.locator('.receipt-list');
+ await receipts.locator('tbody tr').first().waitFor();
+ for(const width of [1600,1366,1024]){
+   await p.setViewportSize({width,height:900});
+   assert(await receipts.evaluate(el=>el.scrollWidth<=el.clientWidth), 'Receipt overflow at '+width);
+   await receipts.getByRole('button',{name:/More actions/}).first().click();
+   await receipts.getByRole('button',{name:'Edit',exact:true}).first().waitFor();
+   await p.keyboard.press('Escape');
+ }
+ await p.setViewportSize({width:1400,height:1030});
+ await click('Overview');
  assert.equal(await p.getByText(/Imported snapshot/).count(),0);
  await click('Sales report');
  await p.getByLabel('Period ending').fill('2026-12-20');
@@ -55,6 +67,17 @@ db.close();
  await click('Instructor report');
  await fill('From','2026-12-19');
  await p.getByText(new RegExp(expected+' check-ins in period')).waitFor();
+ const roster=p.locator('.assigned-students');
+ await roster.locator('tbody tr').first().waitFor();
+ assert.deepEqual(await roster.locator('th').allTextContents(),['Student','Course','Instructor','Validity','Status','Actions']);
+ for(const width of [1600,1366,1024]){
+   await p.setViewportSize({width,height:900});
+   assert(await roster.evaluate(el=>el.scrollWidth<=el.clientWidth),'Roster overflow at '+width);
+   assert(await roster.locator('.receipt-date,.receipt-time,.receipt-meta span').evaluateAll(items=>
+     items.every(item=>item.getClientRects().length===1 && item.scrollWidth<=item.clientWidth)));
+   await roster.getByRole('button',{name:'Reassign'}).first().waitFor();
+ }
+ await p.setViewportSize({width:1400,height:1030});
  await click('Members');
  assert.equal(await p.locator('tbody tr').count(),8);
  const pager=p.locator('.pagination');

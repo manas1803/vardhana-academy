@@ -64,3 +64,16 @@ print("Reminder dates, 09:00 IST, idempotency, shared phone opt-out and cancella
 db.execute("INSERT INTO outbox(kind,channel,receipt,phone,event) values('expired','WhatsApp','1',?,'old')",(phone,))
 assert db.execute("select skip from message_context where kind='expired'").fetchone()==('WhatsApp reminders disabled',)
 print('Legacy upgrade and WhatsApp expiry suppression passed')
+
+# Each new visit has its own SMS and session count, independent of reminder enrollment.
+db.execute("UPDATE Receipts SET payload=json_set(payload,'$.cancel',0)")
+for event,remaining in [('a',9),('b',8)]:
+    insert("Attendance",id=event,mid="2",receipt="2",date=today,smsRemaining=remaining)
+insert("Attendance",id="old",mid="2",receipt="2",date=today,sourceCourse="History")
+db.execute("UPDATE Attendance SET payload=payload")
+assert db.execute("SELECT event,channel,remaining,skip FROM message_context WHERE kind='attendance' ORDER BY event").fetchall()==[('a','SMS',9,None),('b','SMS',8,None)]
+db.execute("DELETE FROM Attendance WHERE id='b'")
+assert db.execute("SELECT skip FROM message_context WHERE event='b'").fetchone()==('Removed attendance',)
+db.execute("UPDATE Members SET payload=json_set(payload,'$.phone','+919876543211') WHERE id='2'")
+assert db.execute("SELECT state FROM outbox WHERE event='a'").fetchone()==('skipped',)
+print("Repeat attendance, SMS-only routing, import exclusion, deletion and contact changes passed")

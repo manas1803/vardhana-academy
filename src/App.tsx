@@ -1,7 +1,9 @@
 import PagedTable from "./PagedTable";
 import SalesReport from "./SalesReport";
+import ScheduleForm from "./ScheduleForm";
 import Scanner from "./Scanner";
-import WhatsApp, { openChat, openWelcome } from "./WhatsApp";
+import AttendanceSms from "./AttendanceSms";
+import WhatsApp, { openWelcome } from "./WhatsApp";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { get, update } from "idb-keyval";
@@ -231,7 +233,7 @@ function Picture({
   );
 }
 export default function App() {
-  const [channels, setChannels] = useState({wa:false,sms:false});
+  const [channels, setChannels] = useState({wa:false,sms:false,reminders:false});
   const [db, setDB] = useState<DB>(),
     [uid, login] = useState(""),
     [page, P] = useState("Overview"),
@@ -245,7 +247,7 @@ export default function App() {
     [error, E] = useState("");
   const today = localDay();
   useEffect(() => {
-    if (isTauri()) invoke<{wa:boolean;sms:boolean}>("messaging",{action:"mode",params:null})
+    if (isTauri()) invoke<typeof channels>("messaging",{action:"mode",params:null})
       .then(setChannels).catch(()=>E("Unable to check messaging settings."));
     openWorkspace()
       .then((d) => setDB(prepareLocalData(d || initial)))
@@ -675,7 +677,7 @@ export default function App() {
       field("gender", "Gender", ["Female", "Male", "Other"]),
       address,
       photo,
-      channels.sms && <label key="permission" className="later">
+      channels.reminders && <label key="permission" className="later">
         <input type="checkbox" disabled={!/^\+91\d{10}$/.test(f.phone || "")}
           checked={!!f.phone && f.smsConsent===f.phone}
           onChange={e=>patch({smsConsent:e.target.checked ? f.phone : null,
@@ -683,8 +685,6 @@ export default function App() {
         SMS · attendance and daily renewal countdown
       </label>,
     ],
-    Days: [name],
-    Timings: [name],
     Ratings: [name],
   };
   function convert(r: Row) {
@@ -1031,23 +1031,6 @@ export default function App() {
   function permittedPhone(m:Row) {
     return !m.inactive && m.phone && /^\+91\d{10}$/.test(m.phone) ? m.phone : "";
   }
-  function updateDraft(r:Row) {
-    const m=person(r);
-    const phone=permittedPhone(m);
-    if (!phone || r.cancel || channels.sms) return null;
-    const days=Math.round((Date.parse(r.end)-Date.parse(today))/86400000);
-    const validity=days<0 ? "Validity ended on "+r.end+"." :
-      days===0 ? "Today is the last day of validity." :
-      days+" day"+(days===1?"":"s")+" until expiry on "+r.end+".";
-    const text=[
-      "Hi "+m.name+",",
-      "Attendance recorded on "+today+".",
-      r.name+" · MID "+r.mid,
-      remaining(r)+" sessions remaining. "+validity,
-      company.name
-    ].join("\n");
-    return btn("WhatsApp update",()=>openChat(phone,text));
-  }
   function ticket(r: Row) {
     const m = person(r);
     const message = [
@@ -1140,6 +1123,7 @@ export default function App() {
     commit(
       {
         Attendance: put("Attendance", {
+          smsRemaining: remaining(r) - 1,
           inTime: new Date().toTimeString().slice(0,8),
           mid,
           receipt: r.id,
@@ -1152,6 +1136,7 @@ export default function App() {
       },
       () => {
         go("Attendance", "form", {
+          smsEvent: channels.sms ? id : undefined, smsReceipt: r.id,
           date: f.date,
           notice:
             person(r).name +
@@ -1200,6 +1185,36 @@ export default function App() {
       qty: +f["qty" + s.id],
       amount: round(s.price * f["qty" + s.id]),
     }));
+  const shortDate = (date: string) => date ? new Date(date).toLocaleDateString("en-GB", {
+      day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+    }) : "—";
+  function enrollmentCells(r: Row, assigned: boolean): ReactNode[] {
+    const m = person(r);
+    const state = status(r);
+    return [
+      <>
+        <strong>{m.name}</strong>
+        <span className="receipt-meta">MID {r.mid}{m.phone && <> · <span>{m.phone}</span></>}</span>
+      </>,
+      <>
+        <strong>{r.name}</strong>
+        <span className="receipt-meta">{assigned ? r.days : "Receipt #" + r.id}</span>
+      </>,
+      <>
+        {instructor(r)}
+        <span className="receipt-meta receipt-time">{r.slot}</span>
+      </>,
+      <>
+        <span className="receipt-date">{shortDate(r.start)}</span>
+        <span className="receipt-meta receipt-date">to {shortDate(r.end)}</span>
+        {r.reason && <span className="receipt-meta">Extension · {r.reason}</span>}
+      </>,
+      <>
+        <span className="receipt-state" data-state={state}>{state}</span>
+        <span className="receipt-meta">{assigned ? remaining(r)+" of "+r.sessions+" left" : remaining(r)+" sessions left"}</span>
+      </>,
+    ];
+  }
   function instructorReport() {
     const roster = receipts.filter(
       (r) =>
@@ -1277,29 +1292,21 @@ export default function App() {
           true,
         )}
         <h2>Assigned students</h2>
-        {grid(
-          "MID|Student|Phone|Instructor|Course|Status|Timing|Days|Start|End|Remaining|Sessions|",
-          roster,
-          (r) => [
-            r.mid,
-            person(r).name,
-            person(r).phone,
-            instructor(r),
-            r.name,
-            status(r),
-            r.slot,
-            r.days,
-            r.start,
-            r.end,
-            remaining(r),
-            r.sessions,
-            admin &&
-              btn("Reassign", () =>
-                go("Receipts", "edit", { ...r, receipt: r.id }),
-              ),
-          ],
-          true,
-        )}
+        <div className="receipt-list assigned-students">
+          {grid(
+            "Student|Course|Instructor|Validity|Status" + (admin ? "|Actions" : ""),
+            roster,
+            (r) => [
+              ...enrollmentCells(r, true),
+              ...(admin ? [
+                <div className="receipt-actions">
+                  {btn("Reassign", () => go("Receipts", "edit", { ...r, receipt: r.id }))}
+                </div>,
+              ] : []),
+            ],
+            true,
+          )}
+        </div>
         <h2>Attendance in period</h2>
         {grid(
           "Date|MID|Student|Instructor|Time slot",
@@ -1462,7 +1469,15 @@ export default function App() {
           {btn("Back to members", () => go("Members"))}
         </>
       );
-    if (schemas[page]) {
+    if (schemas[page] || (admin && (page === "Days" || page === "Timings"))) {
+      if (mode === "form" && (page === "Days" || page === "Timings"))
+        return <ScheduleForm kind={page} busy={busy}
+          current={f.id ? {id:f.id, name:f.name} : undefined}
+          options={rows(page).map(({id,name})=>({id,name}))}
+          onCancel={()=>go(page)}
+          onSave={name=>commit({
+            [page]: put(page, {...find(page,f.id), id:f.id, name, executive:f.executive || user!.name})
+          },()=>go(page))}/>;
       if (mode === "form")
         return form(
           schemas[page],
@@ -1838,6 +1853,9 @@ export default function App() {
       );
       return (
         <>
+          <AttendanceSms admin={admin} enabled={channels.sms}
+            onEnabled={()=>setChannels(old=>({...old,sms:true}))}
+            event={f.smsEvent} receipt={f.smsReceipt} />
           {form(
             <>
               {f.notice && <p role="status">{f.notice}</p>}
@@ -1875,7 +1893,6 @@ export default function App() {
                 a.slot || r?.slot || a.inTime,
                 r?.id || "Unlinked",
                 <>
-                  {r && a.date===today && !a.sourceCourse && updateDraft(r)}
                   {admin && !a.sourceCourse && btn("Delete", () => remove(a))}
                 </>,
               ];
@@ -1990,10 +2007,12 @@ export default function App() {
     )
       .filter((r) => !filter || status(r) === filter)
       .map((r) => ({ ...r, contact: label(person(r)) }));
+    const cancelled = page === "Cancelled receipts";
     return (
-      <>
+      <div className="receipt-list">
+        <div className="receipt-filters">
         {search}
-        <select value={filter} onChange={(e) => H(e.target.value)}>
+        {!cancelled && <select aria-label="Receipt status" value={filter} onChange={(e) => H(e.target.value)}>
           <option value="">All statuses</option>
           {["Active", "Scheduled", "Deactive", "Member inactive"]
             .map((x) => [x, x])
@@ -2002,18 +2021,39 @@ export default function App() {
                 {v}
               </option>
             ))}
-        </select>
+        </select>}
+        </div>
         {grid(
-          "MID · Member|Receipt|Actions|Status|Course|Start|End|Instructor|Timing|Left|Total|Due|Extension",
+          "Member|Course|Instructor|Validity|Status|Total" + (cancelled ? "" : "|Actions"),
           list,
-          (r) => [
-            r.contact,
-            r.id,
-            !r.cancel && (
+          (r) => {
+            const balance = due(r);
+            const menuId = "receipt-options-" + r.id;
+            return [
+              ...enrollmentCells(r, false),
               <>
+                <strong>{money(r.total)}</strong>
+                <span className={balance > 0 ? "receipt-meta outstanding" : "receipt-meta"}>
+                  {balance || cancelled ? money(balance)+" due" : "Paid"}
+                </span>
+              </>,
+              ...(cancelled ? [] : [
+              <div className="receipt-actions">
                 {btn("View QR", () => show(r))}
                 {admin && (
                   <>
+                    <button type="button" aria-label={"More actions for receipt " + r.id}
+                      title="More actions" disabled={busy} popoverTarget={menuId}
+                      onClick={e=>{
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const menu = document.getElementById(menuId)!;
+                        menu.style.right = Math.max(8,window.innerWidth-rect.right)+"px";
+                        const above = window.innerHeight-rect.bottom < 160;
+                        menu.style.top = above ? "auto" : rect.bottom+5+"px";
+                        menu.style.bottom = above ? window.innerHeight-rect.top+5+"px" : "auto";
+                      }}>•••</button>
+                    <div id={menuId} popover="auto" className="receipt-menu"
+                      onClick={e=>e.currentTarget.hidePopover()}>
                     {btn("Edit", () =>
                       go("Receipts", "edit", { ...r, receipt: r.id }),
                     )}
@@ -2027,23 +2067,14 @@ export default function App() {
                           () => go("Cancelled receipts"),
                         );
                     })}
+                    </div>
                   </>
                 )}
-              </>
-            ),
-            status(r),
-            r.name,
-            r.start,
-            r.end,
-            instructor(r),
-            r.slot,
-            remaining(r),
-            money(r.total),
-            money(due(r)),
-            r.reason,
-          ],
+              </div>]),
+            ];
+          },
         )}
-      </>
+      </div>
     );
   }
   function navigate(p: string) {

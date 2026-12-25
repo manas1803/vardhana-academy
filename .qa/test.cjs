@@ -49,6 +49,37 @@
     if(await p.getByLabel(/GST \(%\)/).inputValue() !== "12.5") throw Error("GST rate not saved");
     await fill("GST (%)", "0");
     await click("Save GST rate");
+    await click("Instructor days");
+    await click("New");
+    await click("Save");
+    await p.getByText("Select at least one weekday.").waitFor();
+    await click("Select all days");
+    await click("Save");
+    await p.getByText("This schedule already exists.").waitFor();
+    await click("Clear days");
+    for(const day of ["Friday","Monday","Wednesday"]) await p.getByLabel(day,{exact:true}).check();
+    await click("Save");
+    await p.getByRole("cell",{name:"Monday, Wednesday, Friday"}).waitFor();
+    await p.getByRole("row").filter({hasText:"Tuesday – Sunday"}).getByText("Edit").click();
+    if(await p.locator("fieldset :checked").count()!==6) throw Error("Day range failed to load");
+    await click("Cancel");
+    await click("Instructor timings");
+    await click("New");
+    await fill("Start time","11:00");
+    for(const end of ["11:00","10:00"]){
+      await fill("End time",end);
+      await click("Save");
+      await p.getByText(/End time must be later/).waitFor();
+    }
+    await fill("End time","12:00");
+    await click("Save");
+    await p.getByText("This schedule already exists.").waitFor();
+    await fill("Start time","11:30");
+    await fill("End time","12:15");
+    await click("Save");
+    await p.getByRole("row").filter({hasText:"11:30 AM – 12:15 PM"}).getByText("Edit").click();
+    if(await p.getByLabel("End time").inputValue()!=="12:15") throw Error("Time failed to load");
+    await click("Save");
     await click("Members");
     if (await p.locator("aside").getByRole("button", { name: "Enrollment", exact: true }).count())
       throw new Error("Separate Enrollment tab still visible");
@@ -202,7 +233,7 @@
     await p.getByText("2 walk-ins").waitFor();
     await p.getByRole("button",{name:"Delete",exact:true}).first().click();
     await p.getByText("1 walk-ins").waitFor();
-    await draft("WhatsApp update", /19 sessions remaining.*59 days/);
+    if(await p.getByText("WhatsApp update").count()) throw Error("Manual attendance message shown");
     await p.reload();
     await fill("User ID", "AD100");
     await fill("Password", "testdemo");

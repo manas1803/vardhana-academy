@@ -41,6 +41,13 @@ pub(crate) async fn open(path: &std::path::Path) -> Result<SqliteConnection, Str
         sqlx::raw_sql("DROP TRIGGER IF EXISTS welcome_message; DROP TRIGGER IF EXISTS withdraw_permission; DROP VIEW IF EXISTS message_context; ")
             .execute(&mut *tx).await.map_err(err)?;
     }
+    let old_attendance: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='attendance_message' AND sql NOT LIKE '%smsRemaining%')"
+    ).fetch_one(&mut *tx).await.map_err(err)?;
+    if old_attendance || v == 1 {
+        sqlx::raw_sql("DROP TRIGGER IF EXISTS attendance_message; DROP TRIGGER IF EXISTS withdraw_permission; DROP VIEW IF EXISTS message_context;")
+            .execute(&mut *tx).await.map_err(err)?;
+    }
     sqlx::raw_sql(include_str!("messaging.sql")).execute(&mut *tx).await.map_err(err)?;
     tx.commit().await.map_err(err)?;
     Ok(db)
@@ -106,7 +113,12 @@ pub async fn save_local(
     changes: Value,
     expected: i64,
 ) -> Result<(), String> {
-    write(&mut open(&path(&app)?).await?, meta, changes, expected).await
+    let attendance = changes.get("Attendance").is_some();
+    write(&mut open(&path(&app)?).await?, meta, changes, expected).await?;
+    if attendance {
+        crate::messaging::WAKE.notify_one();
+    }
+    Ok(())
 }
 async fn write(
     db: &mut SqliteConnection,

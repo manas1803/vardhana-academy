@@ -38,29 +38,32 @@ BEGIN
  AND NEW.end>=date('now','+330 minutes');
 END;
 CREATE TRIGGER IF NOT EXISTS attendance_message AFTER INSERT ON Attendance
-WHEN NEW.date=date('now','+330 minutes') AND NEW.receipt IS NOT NULL
+WHEN NEW.receipt IS NOT NULL AND json_extract(NEW.payload,'$.smsRemaining') IS NOT NULL
  AND json_extract(NEW.payload,'$.sourceCourse') IS NULL
 BEGIN
  INSERT OR IGNORE INTO outbox(kind,channel,receipt,phone,event)
  SELECT 'attendance','SMS',NEW.receipt,m.phone,NEW.id FROM Members m
- WHERE m.id=NEW.mid AND m.phone=json_extract(m.payload,'$.smsConsent');
+ WHERE m.id=NEW.mid AND length(m.phone)=13 AND m.phone GLOB '+91*'
+ AND substr(m.phone,4) NOT GLOB '*[^0-9]*';
 END;
 CREATE TRIGGER IF NOT EXISTS withdraw_permission AFTER UPDATE ON Members
 BEGIN
  UPDATE outbox SET state='skipped',result='Contact or permission changed'
  WHERE state IN ('queued','retry','failed') AND receipt IN (SELECT id FROM Receipts WHERE mid=NEW.id)
- AND (phone IS NOT NEW.phone OR (channel='SMS' AND phone IS NOT json_extract(NEW.payload,'$.smsConsent')));
+ AND (phone IS NOT NEW.phone OR (kind='reminder' AND phone IS NOT json_extract(NEW.payload,'$.smsConsent')));
 END;
 CREATE VIEW IF NOT EXISTS message_context AS
  SELECT o.id,o.channel,o.kind,o.phone,o.event,o.attempts,o.receipt,r.mid,m.name,c.name AS course,
  r.start,r.end,json_extract(r.payload,'$.slot') AS slot,r.sessions,
- r.sessions-(SELECT count(*) FROM Attendance a WHERE a.receipt=r.id) AS remaining,
+ coalesce((SELECT json_extract(a.payload,'$.smsRemaining') FROM Attendance a
+           WHERE o.kind='attendance' AND a.id=o.event AND a.receipt=r.id),
+          r.sessions-(SELECT count(*) FROM Attendance a WHERE a.receipt=r.id)) AS remaining,
  CAST(julianday(r.end)-julianday(date('now','+330 minutes')) AS INTEGER) AS days,
  CASE WHEN o.kind='expired' OR (o.kind='reminder' AND o.channel<>'SMS') THEN 'WhatsApp reminders disabled'
- WHEN m.phone IS NOT o.phone OR (o.channel='SMS' AND o.phone IS NOT json_extract(m.payload,'$.smsConsent'))
+ WHEN m.phone IS NOT o.phone OR (o.kind='reminder' AND o.phone IS NOT json_extract(m.payload,'$.smsConsent'))
  THEN 'Contact or permission changed'
  WHEN json_extract(r.payload,'$.cancel') THEN 'Cancelled enrollment'
- WHEN o.kind='attendance' AND NOT EXISTS(SELECT 1 FROM Attendance a WHERE a.id=o.event AND a.receipt=o.receipt AND a.date=date('now','+330 minutes')) THEN 'Removed or past attendance'
+ WHEN o.kind='attendance' AND NOT EXISTS(SELECT 1 FROM Attendance a WHERE a.id=o.event AND a.receipt=o.receipt) THEN 'Removed attendance'
  WHEN o.kind IN ('welcome','renewal') AND r.end<date('now','+330 minutes') THEN 'Enrollment ended'
  WHEN o.kind IN ('reminder','expired') AND (o.event<>r.end||':'||date('now','+330 minutes') OR EXISTS(
  SELECT 1 FROM Receipts n WHERE n.mid=r.mid AND n.course=r.course AND n.end>r.end AND NOT coalesce(json_extract(n.payload,'$.cancel'),0)))

@@ -323,3 +323,76 @@
 .academy .academy-brand .dark-logo { mix-blend-mode: screen; }
 .auth .academy-brand { width: 230px; margin: 0 auto 20px; }
 .auth .academy-brand ~ p { text-align: center; }
+.schedule fieldset { border: 1px solid #cad9df; border-radius: 12px; padding: 16px; }
+.weekday-options { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.academy .weekday-options label {
+  display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+  cursor: pointer; border-radius: 8px; background: #f3f7f9;
+}
+.academy .weekday-options label:has(:checked) { background: #ddf4ef; color: #075c58; }
+.academy .weekday-options input { width: 16px; height: 16px; margin: 0; accent-color: #087f77; }
+.schedule [role="alert"] { color: #a22b23; }
+.receipt-list { container-type: inline-size; }
+.receipt-filters { display: flex; gap: 12px; align-items: center; }
+.academy .receipt-filters select { max-width: 195px; }
+.academy .receipt-list :is(td,th) {
+  padding: 15px 10px;
+  min-width: 0;
+  line-height: 1.4;
+  overflow-wrap: normal;
+}
+.academy .receipt-list th { white-space: nowrap; font-size: 13px; padding-block: 12px; }
+.receipt-list th:first-child { border-radius: 9px 0 0 9px; }
+.receipt-list th:last-child { border-radius: 0 9px 9px 0; }
+.receipt-list td strong { font-weight: 600; }
+.receipt-list td:nth-child(-n+2) { width: 22%; }
+.receipt-list td:nth-child(-n+3) { word-break: break-word; }
+.receipt-meta { display: block; font-size: 12.5px; color: #536e80; margin-top: 5px; }
+.receipt-meta span, .receipt-time, .receipt-date, .receipt-list td:nth-child(5),
+.receipt-list td:nth-child(6) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.academy .receipt-list :is(td,th):nth-child(6) { text-align: right; }
+.receipt-state { border-radius: 18px; padding: 3px 10px; font-size: 12px; font-weight: 600; background: #edf1f5; color: #50667b; }
+.receipt-state[data-state="Active"] { background: #def5ec; color: #066c54; }
+.receipt-state[data-state="Scheduled"] { background: #e3efff; color: #235992; }
+.receipt-state[data-state="Cancelled"] { background: #fce8e7; color: #a22b23; }
+.receipt-meta.outstanding { color: #a14a0c; font-weight: 600; }
+.receipt-actions { display: flex; gap: 5px; white-space: nowrap; }
+.academy .receipt-actions button { margin: 0; white-space: nowrap; padding: 8px; }
+.academy .receipt-actions > button:first-child { background: #e1f4f1; color: #08675f; }
+.academy .receipt-actions > button:first-child:hover { background: #087f77; color: white; }
+.receipt-menu { inset: auto; margin: 0; padding: 6px; border: 1px solid #dfe8ec; border-radius: 10px; box-shadow: 0 6px 22px #102c3b26; }
+.academy .receipt-menu button { display: block; width: 130px; text-align: left; }
+.academy .receipt-menu button:not(:hover) { background: white; }
+.academy .receipt-menu button:last-child:not(:hover) { color: #a22b23; }
+@container (max-width: 960px) {
+  .receipt-list thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .receipt-list table, .receipt-list tbody { display: block; }
+  .receipt-list tbody tr {
+    display: grid; grid-template-columns: 1.3fr 1.3fr 1fr auto;
+    align-items: start; padding: 12px; border: 1px solid #dfe8ec; border-radius: 12px;
+    margin-bottom: 12px; break-inside: avoid;
+  }
+  .academy .receipt-list tbody td { width: auto; padding: 7px; border: 0; }
+  .receipt-list td:nth-child(2) { grid-column: 2 / 4; }
+  .receipt-list td:nth-child(5) { grid-area: 1 / 4; text-align: right; }
+  .receipt-list td:nth-child(7) { justify-self: end; }
+  .receipt-list td:nth-child(3)::before { content: "Instructor"; }
+  .receipt-list td:nth-child(4)::before { content: "Validity"; }
+  .receipt-list td:nth-child(6)::before { content: "Total"; }
+  .receipt-list td::before { display: block; font-size: 12px; font-weight: 600; color: #536e80; margin-bottom: 3px; }
+}
+@media print {
+  .receipt-list { container-type: normal; }
+  .receipt-filters, .receipt-list :is(td,th):nth-child(7) { display: none; }
+  .academy .receipt-list :is(td,th), .receipt-list .receipt-meta { font-size: 10px; padding: 4px; }
+  .receipt-list tr { break-inside: avoid; }
+}
+.assigned-students .receipt-actions { justify-content: flex-end; }
+@container (max-width: 960px) {
+  .assigned-students td:nth-child(6) { grid-column: 3 / 5; align-self: center; }
+  .assigned-students td:nth-child(6)::before { content: none; }
+}
+@media print {
+  .assigned-students :is(td,th):nth-child(6) { display: none; }
+  .academy .assigned-students .receipt-meta { padding: 0; margin-top: 2px; }
+}
