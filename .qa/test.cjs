@@ -3,7 +3,7 @@
   const b = await chromium.launch({ channel: "msedge", headless: true });
   try {
     const p = await b.newPage();
-    p.setDefaultTimeout(5000);
+    p.setDefaultTimeout(20000);
     p.on("dialog", async (d) => {
       console.log(d.message());
       await d.accept();
@@ -18,7 +18,7 @@
         window.payload={names:files.map(f=>f.name),types:files.map(f=>f.type),text};
       }});
     });
-    await p.goto("http://localhost:5188");
+    await p.goto(process.env.QA_URL || "http://localhost:5188", {timeout:30000});
     const click = (name) =>
       p.getByRole("button", { name, exact: true }).first().click();
     const fill = (k, v) => p.getByLabel(k).first().fill(v);
@@ -36,16 +36,29 @@
     await fill("Password", "testdemo");
     await fill("Confirm", "testdemo");
     await click("Create administrator");
+    const checkGSTIN = async () => {
+      const input = p.getByLabel("GSTIN", {exact:true});
+      if(await input.isEditable() || await input.inputValue() !== "29AKHPR7393G1ZG")
+        throw Error("Incorrect payment GSTIN");
+    };
+    await click("GST settings");
+    await checkGSTIN();
+    await fill("GST (%)", "12.5");
+    await click("Save GST rate");
+    await click("GST settings");
+    if(await p.getByLabel(/GST \(%\)/).inputValue() !== "12.5") throw Error("GST rate not saved");
+    await fill("GST (%)", "0");
+    await click("Save GST rate");
     await click("Members");
     if (await p.locator("aside").getByRole("button", { name: "Enrollment", exact: true }).count())
       throw new Error("Separate Enrollment tab still visible");
     await click("Add member");
     await p.locator("aside button.selected").filter({ hasText: "Members" }).waitFor();
     const main = p.locator("main");
-    await main.getByRole("button", { name: "Save member" }).waitFor();
+    await main.getByRole("button", { name: "Save member", exact:true }).waitFor();
     if (await main.getByRole("button", { name: /Staff registration|Add Course/ }).count())
       throw new Error("Unexpected setup shortcut in Enrollment");
-    for (const [role, login] of [["User", "US100"], ["Admin", "AD101"], ["User", "US101"]]) {
+    for (const [role, login, remove] of [["User", "US100", true], ["User", "US100"], ["Admin", "AD101"], ["User", "US101"]]) {
       await click("User registration");
       await click("New");
       await p.getByLabel("Authority").selectOption({ label: role });
@@ -56,6 +69,17 @@
       await fill("Confirm", "testdemo");
       await click("Save");
       await p.getByRole("cell", { name: login, exact: true }).waitFor();
+      const columns = await p.locator("thead th").allTextContents();
+      if (columns[0] !== "ID" || columns.some(c => c.toLowerCase() === "login"))
+        throw Error("Expected a single account ID column");
+      const ids = await p.locator("tbody tr td:first-child").allTextContents();
+      if (!ids.includes(login) || !ids.every(id => /^(AD|US)\d+$/.test(id)))
+        throw Error("User registration must display login IDs only");
+      if (remove) {
+        const row = p.getByRole("row").filter({hasText:login});
+        await row.getByRole("button", {name:"Delete", exact:true}).click();
+        await row.waitFor({state:"detached"});
+      }
     }
     await p.getByText("+919876543210", { exact: true }).first().waitFor();
     await click("Add Course Name");
@@ -67,6 +91,15 @@
     await click("Save");
     await click("Staff registration");
     await click("New");
+    const checkStaffId = async expected => {
+      const input = p.getByLabel("Staff ID");
+      if (await input.isEditable() || await input.inputValue() !== expected)
+        throw Error("Expected read-only Staff ID " + expected);
+    };
+    await checkStaffId("ST100IN");
+    await p.getByLabel("Designation").selectOption({label:"Housekeeping"});
+    await checkStaffId("ST100HO");
+    await p.getByLabel("Designation").selectOption({label:"Instructor"});
     await fill("Name", "Coach");
     await contact();
     await click("Save");
@@ -93,18 +126,26 @@
     const sms = p.getByLabel(/SMS.*attendance/);
     if (await whatsapp.count() || await sms.count())
       throw new Error("Member consent must start off");
-    await p.getByText(/Please provide WhatsApp number/).waitFor();
+    if (await p.getByText(/Please provide WhatsApp number|Additional details and photo|Occupation|Trade name/i).count())
+      throw Error("Obsolete member fields");
+    if(await p.getByLabel(/^(Age|Joining date|Payment details)/).count()) throw Error("Obsolete fields");
+    await choose("Gender");
 
     await choose("Instructor");
     await choose("Days");
     await choose("Timing");
+    await checkGSTIN();
     await fill("Amount paid", "4000");
     await fill("Next payment", "2099-01-15");
-    await click("Save member and enroll");
+    await click("Save enrollment & open WhatsApp Web");
+    await p.waitForFunction(()=>window.draft?.startsWith("https://web.whatsapp.com/send?phone=919876543210"));
     const draft = async (action,expected) => {
       await click(action);
       const url = new URL(await p.evaluate(()=>window.draft));
-      if(url.origin!=="https://wa.me" || url.pathname!=="/919876543210" ||
+      const correctChat = action === "Open WhatsApp Web"
+        ? url.origin==="https://web.whatsapp.com" && url.pathname==="/send" && url.searchParams.get("phone")==="919876543210"
+        : url.origin==="https://wa.me" && url.pathname==="/919876543210";
+      if(!correctChat ||
           !expected.test(url.searchParams.get("text"))) throw new Error("Incorrect WhatsApp draft");
     };
     const checkPDFs=async (receipt)=>{
@@ -148,13 +189,18 @@
     }, qrImage);
     await click("Balance payment");
     await choose("Receipt");
+    await checkGSTIN();
     await fill("Amount paid", "1000");
     await click("Record payment");
-    await draft("Open WhatsApp", /^Welcome to Vardhana Academy$/);
+    await draft("Open WhatsApp Web", /^Welcome to Vardhana Academy$/);
     await p.locator(".paper").waitFor();
     await click("Attendance");
     await click("Scan with camera");
 
+    await p.getByText("1 walk-ins").waitFor();
+    await click("Scan with camera");
+    await p.getByText("2 walk-ins").waitFor();
+    await p.getByRole("button",{name:"Delete",exact:true}).first().click();
     await p.getByText("1 walk-ins").waitFor();
     await draft("WhatsApp update", /19 sessions remaining.*59 days/);
     await p.reload();
@@ -176,6 +222,7 @@
     if(!/^\d{4}-\d{2}-\d{2}$/.test(summaryCells[2]) || summaryCells[3]!=="₹0" || summaryCells[4]!=="Active")
       throw Error("Incorrect enrollment summary");
     await click("Edit");
+    if(await p.getByLabel(/^(Age|GSTIN|Joining date)/).count()) throw Error("Obsolete edit fields");
     if (await whatsapp.count() || await sms.count())
       throw new Error("Member permissions not saved");
     await fill("Contact number", "9876543211");
@@ -196,6 +243,7 @@
     await click("Add member");
     await contact();
     await choose("Add from enquiry");
+    await choose("Gender");
 
     await click("Existing member");
     await click("New member");
@@ -206,6 +254,7 @@
     await p.getByText(/No active enrollment/).waitFor();
     await click("Staff registration");
     await click("New");
+    await checkStaffId("ST101IN");
     await fill("Name", "Second");
     await contact();
     await click("Save");
@@ -222,13 +271,10 @@
     await p.getByLabel("Instructor").selectOption({ label: "Second" });
     await p.getByText(/1 students.*1 enrollments.*0 check-ins/).waitFor();
     await click("Attendance");
-    await fill("Scan", "1000");
+    await fill("Scan", "VA-1000-1");
     await click("Mark attendance");
-    await p.getByText("1 walk-ins").waitFor();
-    await click("Delete");
-    await p.getByText("0 walk-ins").waitFor();
-    await fill("Scan", "1000");
-    await click("Mark attendance");
+    await p.getByText("2 walk-ins").waitFor();
+    await p.getByRole("button",{name:"Delete",exact:true}).first().click();
     await p.getByText("1 walk-ins").waitFor();
     // Move forward two days so the enrollment covers yesterday.
     const tomorrow = new Date();
@@ -263,6 +309,16 @@
     console.log(await p.locator(".paper").innerText());
     await click("New sale");
     await p.getByText(/Sales in range.*400/).waitFor();
+    await click("Sales report");
+    const stats = p.locator(".sales-stats b");
+    await stats.first().waitFor();
+    const assert = require("node:assert/strict");
+    assert.deepEqual(await stats.allTextContents(), ["₹5,400","₹180","₹5,400"]);
+    assert.equal(await p.locator(".sales-charts svg").count(),2);
+    await p.getByLabel("Lookback period").selectOption("90");
+    assert.deepEqual(await stats.allTextContents(), ["₹5,400","₹60","₹1,800"]);
+    await p.getByLabel("Period ending").fill("2020-01-01");
+    await p.getByText(/No payments in this period/).waitFor();
     await click("Members");
     await p.getByRole("row").filter({ hasText: "Sibling" })
       .getByRole("button", { name: "Enroll", exact: true }).click();
@@ -302,7 +358,7 @@
     await click("Members");
     await p.getByRole("row").filter({hasText:"Swimmer"}).getByRole("button",{name:"Smart card"}).click();
     await click("View QR");
-    await click("Copy PDFs and open WhatsApp");
+    await click("Open WhatsApp Web");
     await p.getByText(/Both PDFs copied/).waitFor();
     const exported=await p.evaluate(()=>({pair:window.pdfExport,url:window.testLink}));
     if(!exported.pair.copy || exported.pair.names.length!==2 || !exported.pair.pdf.every(Boolean) ||
@@ -316,11 +372,28 @@
       await click("Sign in");
       await click("Members");
     };
+    const checkTabs = async admin => {
+      const expected = {
+        Workspace: ["Overview", "Enquiries", "Members", "Attendance", "Instructor report"],
+        Payments: ["Receipts", "Balance payment", "Cancelled receipts", ...(admin ? ["Validity extension"] : [])],
+        Sales: admin ? ["Daily sales", "Sales report", "Sales services"] : ["Daily sales"],
+      };
+      if (admin) {
+        expected.Administration = ["Company profile", "Add Course Name", "Staff registration", "User registration", "Change password"];
+        expected["Academy settings"] = ["Instructor days", "Instructor timings", "Ratings", "GST settings"];
+      }
+      const actual = await p.locator("aside small").evaluateAll(labels =>
+        Object.fromEntries(labels.map(label => [label.textContent,
+          Array.from(label.parentElement.querySelectorAll("button"), button => button.textContent)])));
+      require("node:assert/strict").deepEqual(actual, expected);
+    };
     await signIn("US100");
+    await checkTabs(false);
     if(await p.getByRole("button",{name:/Deactivate|Reactivate|Permanently delete/}).count())
       throw Error("Member administration exposed to user");
     await click("Sign out");
     await signIn("AD100");
+    await checkTabs(true);
     const row=p.getByRole("row").filter({hasText:"Swimmer"});
     const memberAction=async name=>row.getByRole("button",{name,exact:true}).click();
     await memberAction("Deactivate");

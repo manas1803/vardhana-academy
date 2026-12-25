@@ -49,7 +49,7 @@ The desktop app opens the per-user SQLite workspace at startup. An empty install
 
 Create the first administrator on launch. Under Administration, complete Company profile, set the GST rate, add an active course with sessions, and register an instructor. Fees exclude GST. Discounts are rupee amounts. Daily sales includes editable sample services.
 
-Use Enquiries → Convert → Save member and enroll. For families, enter the same number in Add member and select an enquiry. Receipts → View QR opens the combined printable receipt and card. WhatsApp opens a text draft. Send the printed PDF separately if the QR is needed. Attendance accepts a keyboard-style scanner or MID.
+Use Enquiries → Convert → Save member and enroll. For families, enter the same number in Add member and select an enquiry. Receipts → View QR opens the combined printable receipt and card. Choose Open WhatsApp Web and paste both copied PDFs into the chat. If paste fails, attach the saved files from Downloads as documents. Attendance accepts a keyboard-style scanner or MID.
 
 Desktop development and release builds share the same local SQLite file under the current Windows account. Close the app before copying the file. Roles restrict the UI only. Protect the unencrypted file and backups using Windows account permissions and encrypted storage.
 
@@ -57,13 +57,19 @@ Desktop development and release builds share the same local SQLite file under th
 
 Build with npm run build, then run npm run preview -- --port 5188 --strictPort. In a second terminal run npm ci --prefix .qa and node .qa/test.cjs. The test uses a fresh Edge profile and suppresses printing.
 
+## Admin tools
+
+- Academy settings groups instructor days, instructor timings, ratings and GST settings. Rate changes apply to future enrollments.
+- Sales ? Sales report shows payments received over 30, 60 or 90 days. The 30-day estimate uses the daily average including zero-payment days. Use Print / Save PDF for a copy.
+- Staff registration assigns a number starting at 100 with a designation suffix. Opening older desktop databases migrates numeric staff IDs and updates receipt and attendance links. Back up the closed database before upgrading.
+
 ## Workspace workflow
 
-1. Use Overview to open due enquiries, renewals, outstanding balances and today's attendance. A renewal appears when the latest membership ends within seven days or runs out of sessions.
+1. Use Overview to open due enquiries, renewals, outstanding balances and today's attendance. A renewal appears when the latest active membership ends within seven days and has sessions left.
 2. In Enquiries, set the next follow-up date. Edit the record to append dated notes. Convert it directly or use Add member and choose a matching enquiry by phone.
 3. Add member opens the combined enrollment form. Save member and enroll records the profile, enquiry conversion and receipt together. To defer enrollment, select Save member only and enroll later. When setup is incomplete, Save member is available by default. Use Members → Enroll to enroll an existing member.
 4. Enrollment calculates the inclusive end date, GST and balance. For a partial payment, enter the agreed next payment date. Renewal defaults to the day after the existing end date if sessions remain.
-5. In Attendance, use a camera, keyboard scanner, or MID. Select a date first to backfill. One visit per member per day is allowed. Deleting a visit restores the session.
+5. In Attendance, use a camera, keyboard scanner, or MID. Select a date first to backfill. The first registration QR stays valid across edits and renewals. Each check-in uses one session, including repeat visits on the same day. An admin can delete an individual check-in to restore its session.
 6. Instructor report shows current assignments and a separate attendance period. New visits keep their original instructor and slot after reassignment. Older visits without these fields use the receipt assignment available at upgrade or first edit.
 
 The smoke test uses an isolated browser profile and a simulated camera fed the receipt QR image. It does not test physical devices or send WhatsApp messages.

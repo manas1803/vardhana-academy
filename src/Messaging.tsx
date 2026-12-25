@@ -1,3 +1,4 @@
+import PagedTable from "./PagedTable";
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
@@ -102,16 +103,13 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean;sms:boolean})=
       </select>
     </label>
     {!report?.log.length && <p>No messages yet.</p>}
-    <div className="scroll"><table>
-      <thead><tr>{["Created","Channel","Event","Receipt","Phone","Status","Provider ID or note","Actions"].map(t=><th key={t}>{t}</th>)}</tr></thead>
-      <tbody>{report?.log.filter(r=>tab==="all"||tab===r.state).map(r=><tr key={r.id}>
-        <td>{r.created}</td><td>{r.channel}</td><td>{r.kind}</td><td>{r.receipt}</td><td>••••{r.last}</td><td>{r.state}</td><td>{r.result}</td>
-        <td>{["failed","unknown","retry"].includes(r.state) && <button disabled={busy} onClick={()=>{
+    <PagedTable key={tab} headers={["Created","Channel","Event","Receipt","Phone","Status","Provider ID or note","Actions"]}
+      rows={report?.log.filter(r=>tab==="all"||tab===r.state) ?? []}
+      cells={r=>[r.created,r.channel,r.kind,r.receipt,"????"+r.last,r.state,r.result,
+        <>{["failed","unknown","retry"].includes(r.state) && <button disabled={busy} onClick={()=>{
           if (r.state!=="unknown" || confirm("Only retry after checking the provider. This could send a duplicate.")) void run("retry",r.id);
         }}>Retry</button>}
-        {["failed","unknown","retry","queued"].includes(r.state) && <button disabled={busy} onClick={()=>void run("cancel",r.id)}>Cancel</button>}</td>
-      </tr>)}</tbody>
-    </table></div>
+        {["failed","unknown","retry","queued"].includes(r.state) && <button disabled={busy} onClick={()=>void run("cancel",r.id)}>Cancel</button>}</>]} />
     <small>Up to 200 messages, with pending items first</small>
     </>}
   </>;

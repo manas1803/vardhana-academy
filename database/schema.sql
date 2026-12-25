@@ -70,7 +70,6 @@ CREATE TABLE IF NOT EXISTS Attendance (
   outTime TEXT GENERATED ALWAYS AS (json_extract(payload,'$.outTime')) VIRTUAL,
   sourceCourse TEXT GENERATED ALWAYS AS (json_extract(payload,'$.sourceCourse')) VIRTUAL,
   remaining NUMERIC GENERATED ALWAYS AS (json_extract(payload,'$.remaining')) VIRTUAL,
-  UNIQUE(mid,date),
   FOREIGN KEY(receipt,mid) REFERENCES Receipts(id,mid)
 );
 CREATE TABLE IF NOT EXISTS Company (
@@ -127,5 +126,5 @@ CAST(round((p.value ->> 'paid')*100) AS INTEGER) AS paise,p.value ->> 'mode' AS 
 p.value ->> 'executive' AS executive, 'enrollment' AS origin, json_extract(r.payload,'$.cancel') AS cancelled
 FROM Receipts r,json_each(r.payload,'$.payments') p
 UNION ALL SELECT sourceReceipt,mid,NULL,date,CAST(round(paid*100) AS INTEGER),NULL,executive,'balance export',NULL FROM BalanceHistory;
-PRAGMA user_version=1;
+PRAGMA user_version=2;
 COMMIT;

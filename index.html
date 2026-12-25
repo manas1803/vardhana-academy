@@ -1,1 +1,44 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#f5f7f8"/><title>Vardhana Academy</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="theme-color" content="#f5f7f8"/>
+  <link rel="icon" href="/src-tauri/icons/light.png" media="(prefers-color-scheme: light)"/>
+  <link rel="icon" href="/src-tauri/icons/dark.png" media="(prefers-color-scheme: dark)"/>
+  <title>Vardhana Academy</title>
+  <style>
+    #startup { position: fixed; inset: 0; display: grid; place-items: center; background: #f5f9fb; }
+    #root:not(:empty) + #startup { display: none; }
+    #startup svg { width: 190px; }
+    #stroke { animation: glide 1.6s ease-in-out infinite; }
+    #waves { animation: ripple 1.6s linear infinite; }
+    @keyframes glide { 50% { transform: translate(5px, -4px) rotate(2deg); } }
+    @keyframes ripple { to { transform: translateX(-48px); } }
+    @media (prefers-reduced-motion: reduce) { #stroke, #waves { animation: none; } }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <div id="startup" role="status" aria-label="Opening Vardhana Academy">
+    <svg viewBox="0 0 180 100" aria-hidden="true" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <defs>
+        <path id="water" d="M-24 0 q12 -9 24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0"/>
+        <clipPath id="pool"><rect x="10" y="48" width="160" height="40" rx="18"/></clipPath>
+      </defs>
+      <g id="stroke" stroke="#0a689d">
+        <circle cx="109" cy="41" r="10" fill="#0a689d"/>
+        <path d="M44 52 L74 41 L96 52 L138 48" stroke-width="9"/>
+        <path d="M74 41 L98 17 L135 33" stroke-width="8"/>
+      </g>
+      <g clip-path="url(#pool)">
+        <g id="waves">
+          <use href="#water" y="61" stroke="#209fe2"/>
+          <use href="#water" y="74" x="12" stroke="#32bdc9"/>
+        </g>
+      </g>
+    </svg>
+  </div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

@@ -38,6 +38,16 @@
   padding: 16px 0;
   color: #546d7e;
 }
+.workspace-title {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.academy .workspace-title img {
+  width: 70px;
+  margin: -10px 0;
+  mix-blend-mode: multiply;
+}
 .academy section {
   background: white;
   border-radius: 18px;
@@ -168,13 +178,13 @@
   color: #516879;
 }
 .academy .scroll {
-  overflow: auto;
+  overflow: visible;
   margin-top: 18px;
 }
 .academy td,
 .academy th {
-  padding: 12px;
-  white-space: nowrap;
+  padding: 8px;
+  overflow-wrap: anywhere;
   text-align: left;
 }
 .academy td button {
@@ -280,3 +290,36 @@
 .academy .member-delete h2, .academy .member-delete [role="alert"] {color:#a22b23;}
 .academy button.danger {color:#9b2720; background:#fff0ee;}
 .academy button.danger:hover,.academy .member-delete button.danger {color:white; background:#a22b23;}
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  margin: 12px 0;
+}
+.academy td button { max-width: 100%; white-space: normal; }
+.academy .pagination button {
+  min-width: 36px;
+  padding: 8px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.academy .pagination button[aria-current="page"] {
+  background: #087f77;
+  color: white;
+}
+@media print { .pagination { display: none; } }
+.academy-brand {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.academy .academy-brand img:not(.custom-logo) {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  margin: -12% 0 -19%;
+}
+.academy .academy-brand .dark-logo { mix-blend-mode: screen; }
+.auth .academy-brand { width: 230px; margin: 0 auto 20px; }
+.auth .academy-brand ~ p { text-align: center; }

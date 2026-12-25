@@ -311,7 +311,7 @@ async fn send(client: &Client, c: &Value, j: &Value) -> Outcome {
     );
     let mut media = None;
     if j["kind"] != "expired" {
-        let code = format!("VA-{}-{}", s(j, "mid"), s(j, "receipt"));
+        let code = format!("VA-{}-{}", s(j, "mid"), s(j, "card"));
         let image = card(&code).map_err(|e| ("failed", e))?;
         let part = multipart::Part::bytes(image)
             .file_name("attendance.png")
@@ -363,7 +363,7 @@ async fn claim(db: &mut SqliteConnection, wa: bool, sms: bool) -> Result<Option<
  AND ((channel='WhatsApp' AND ?) OR (channel='SMS' AND ?)) ORDER BY id LIMIT 1) RETURNING id")
  .bind(wa).bind(sms).fetch_optional(&mut *db).await.map_err(err)?;
     let Some(id) = id else { return Ok(None) };
-    let row:Option<String>=sqlx::query_scalar("SELECT json_object('id',id,'mid',mid,'name',name,'phone',phone,'receipt',receipt,'course',course,'slot',slot,'sessions',sessions,'remaining',remaining,'days',days,'start',start,'end',end,'channel',channel,'kind',kind,'attempts',attempts,'skip',skip) FROM message_context WHERE id=?")
+    let row:Option<String>=sqlx::query_scalar("SELECT json_object('id',id,'mid',mid,'card',(SELECT id FROM Receipts WHERE mid=message_context.mid ORDER BY CAST(id AS INTEGER) LIMIT 1),'name',name,'phone',phone,'receipt',receipt,'course',course,'slot',slot,'sessions',sessions,'remaining',remaining,'days',days,'start',start,'end',end,'channel',channel,'kind',kind,'attempts',attempts,'skip',skip) FROM message_context WHERE id=?")
  .bind(id).fetch_optional(&mut *db).await.map_err(err)?;
     Ok(Some(match row {
         Some(text) => serde_json::from_str(&text).map_err(err)?,

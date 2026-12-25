@@ -19,13 +19,24 @@ pub(crate) async fn open(path: &std::path::Path) -> Result<SqliteConnection, Str
                 .await
                 .map_err(err)?;
         }
-        1 => (),
+        1 | 2 => (),
         _ => return Err("Unsupported database version".into()),
     }
     let legacy: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='welcome_message' AND sql LIKE '%waConsent%')"
     ).fetch_one(&mut db).await.map_err(err)?;
     let mut tx = db.begin().await.map_err(err)?;
+    if v == 1 {
+        sqlx::raw_sql(include_str!("../../database/multiple_visits.sql"))
+            .execute(&mut *tx).await.map_err(err)?;
+    }
+    let numeric_staff: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM Staff WHERE id <> '' AND id NOT GLOB '*[^0-9]*')"
+    ).fetch_one(&mut *tx).await.map_err(err)?;
+    if numeric_staff {
+        sqlx::raw_sql(include_str!("../../database/staff_ids.sql"))
+            .execute(&mut *tx).await.map_err(err)?;
+    }
     if legacy {
         sqlx::raw_sql("DROP TRIGGER IF EXISTS welcome_message; DROP TRIGGER IF EXISTS withdraw_permission; DROP VIEW IF EXISTS message_context; ")
             .execute(&mut *tx).await.map_err(err)?;

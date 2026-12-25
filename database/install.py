@@ -12,7 +12,7 @@ if not target.exists():
     print('Installed. Open Vardhana and register the administrator.')
     sys.exit()
 db=sqlite3.connect(target.as_uri()+'?mode=rw',uri=True)
-if db.execute('pragma user_version').fetchone()!=(1,):raise SystemExit('Unsupported schema')
+if db.execute('pragma user_version').fetchone() not in ((1,), (2,)):raise SystemExit('Unsupported schema')
 backup=folder/('before-import-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S')+'.sqlite3')
 with sqlite3.connect(backup) as copy:db.backup(copy)
 db.execute('pragma foreign_keys=on')

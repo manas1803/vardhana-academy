@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, clip, drawEllipsePath, endPath, pushGraphicsState, popGraphicsState } from "pdf-lib";
-import academyLogo from "./academy-logo.png";
+import academyLogo from "./vardhana-light.jpg";
 type Row = Record<string,any>;
 export type Details = { company: Row; member: Row; receipt: Row; instructor: string };
 
@@ -87,7 +87,7 @@ async function sheet(doc:PDFDocument,w:number,h:number){
   }
   async function image(src:string,x:number,top:number,width:number,height:number){
     const data=src.startsWith("data:")?src:await (await fetch(src)).arrayBuffer();
-    const img=src.startsWith("data:image/jpeg")?await doc.embedJpg(data):await doc.embedPng(data);
+    const img=(src === academyLogo || src.startsWith("data:image/jpeg"))?await doc.embedJpg(data):await doc.embedPng(data);
     p.drawImage(img,{x,y:h-top-height,width,height});
   }
   return {p,text,line,paragraph,image,regular,bold,italic,pending};
@@ -108,7 +108,7 @@ export async function generatePair({company:c,member:m,receipt:r,instructor}:Det
   const plan=Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1;
   {
     const {text,line,paragraph,image,bold,regular,italic,pending}=await sheet(receipt,612,792);
-    await image(logo,24,24,90,73);
+    await image(logo,24,16,90,90);
     const left=20,right=587;
     for(const y of [22,130,180,207,245,362,399]) line(left,y,right,y);
     for(const x of [left,right])line(x,22,x,399);
@@ -126,6 +126,7 @@ export async function generatePair({company:c,member:m,receipt:r,instructor}:Det
     field("Member ID :",r.mid,30,148,84,220);
     field("Name :",m.name,30,160,84,220);
     field("Contact No :",phone,30,172,84,220);
+    field("GSTIN",r.gstin,354,173,65,155);
     field("R.No",r.id,354,148,65,155);
     field("Reg.Date :",date(m.date||r.payments[0]?.date||r.start),354,161,65,155);
     text("Course Name",24,197,154,9.5,bold);
