@@ -9,6 +9,7 @@ type Props = {
   members:Row[]; enquiries:Row[]; status:(r:Row)=>string; due:(r:Row)=>number;
 };
 const money=(v:number)=>"₹"+(v/100).toLocaleString("en-IN",{maximumFractionDigits:2});
+const margin=(income:number,spent:number)=>income>0?((income-spent)/income*100).toFixed(1)+"%":"N/A";
 const compact=(v:number)=>"₹"+(v/100).toLocaleString("en-IN",{notation:"compact",maximumFractionDigits:2});
 const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const palette=["#087f77","#3181cc","#8966b7","#df8a43","#619db3","#94a5b6"];
@@ -80,6 +81,23 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
   const unit=10**Math.floor(Math.log10(peak/4));
   const step=([1,1.25,1.5,2,2.5,3,4,5,6,8,10].find(n=>n*unit>=peak/4) || 10)*unit;
   const selected=focus===undefined ? undefined : data[focus];
+  const collected=selected?.income ?? income;
+  const costs=selected?.spent ?? spent;
+  const profit=collected-costs;
+  const categories=new Map<string,number>();
+  for(const e of expenses){
+    const m=bucket(e.date);
+    if(!m || (selected && selected!==m) || !e.paise) continue;
+    const category=e.category?.trim() || "Other expenses";
+    categories.set(category,(categories.get(category)||0)+e.paise);
+  }
+  const breakdown=rank(categories);
+  let cumulative=0;
+  const segments=breakdown.map(({value},i)=>{
+    const start=cumulative;
+    cumulative+=value/costs*100;
+    return palette[i%palette.length]+" "+start+"% "+cumulative+"%";
+  });
   const courseRows=rank(courses);
   const staffRows=rank(executives);
   const slices=staffRows.length<=6?staffRows:[...staffRows.slice(0,5),{
@@ -113,7 +131,7 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
         <strong>{selected ? selected.id+" "+year : year===currentYear?"Year to date":year}</strong>
         <span>Collections <b>{money(selected?.income ?? income)}</b></span>
         <span>Expenses <b>{money(selected?.spent ?? spent)}</b></span>
-        <span>Net cash flow <b>{money(selected?selected.income-selected.spent:income-spent)}</b></span>
+        <strong className={profit<0?"loss":"gain"}>{profit<0?"Cash loss":"Cash profit"} {money(Math.abs(profit))} &middot; Margin {margin(collected,costs)}</strong>
       </div>
       <div className="monthly-bars" role="group" aria-label="Monthly collections and expenses">
         {[0,1,2,3,4].map(i=><div key={i} className="axis-line" style={{bottom:i*25+"%"}}><span>{compact(i*step)}</span></div>)}
@@ -125,6 +143,16 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
         </button>)}
       </div>
       <p>{!income && !spent?"No payments or expenses recorded this year.":"Select a month for exact figures. Select it again for annual totals."} Expenses include salary payments.</p>
+    </article>
+    <article className="cost-mix">
+      <h2>Expenses by category &middot; {selected?.id} {year}</h2>
+      <p>Cash profit is collections less recorded expenses, including salaries. Margin is profit divided by collections. With no collections, margin is unavailable.</p>
+      {costs>0 ? <div className="executive-chart">
+        <div className="cost-pie" aria-hidden="true" style={{background:"conic-gradient("+segments.join(",")+")"}}/>
+        <div>{breakdown.map((item,i)=><div className="sales-key" key={item.id}>
+          <i style={{background:palette[i%palette.length]}}/><span>{item.id} ({(item.value/costs*100).toFixed(1)}%)</span><strong>{money(item.value)}</strong>
+        </div>)}</div>
+      </div> : <p>No expenses recorded for this period.</p>}
     </article>
     <div className="analysis-pair">
       <article><h2>Course enrollments</h2><p>By start date in {year}, including renewals</p>
@@ -142,8 +170,8 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
     </div>
     <details key={year}><summary>Monthly figures and Excel exports</summary>
       <p>Active members are counted once. Enrollment counts use recorded course receipts and exclude cancellations. Collections include course installments, imported balance payments and daily sales. Outstanding fees include imported balances only where there is no current receipt record.</p>
-      <PagedTable headers={["Year","Month","Collections","Expenses","Net cash flow"]} rows={elapsed}
-        cells={r=>[year,r.id,money(r.income),money(r.spent),money(r.income-r.spent)]}/>
+      <PagedTable headers={["Year","Month","Collections","Expenses","Cash profit","Margin"]} rows={elapsed}
+        cells={r=>[year,r.id,money(r.income),money(r.spent),money(r.income-r.spent),margin(r.income,r.spent)]}/>
       <PagedTable headers={["Year","Executive","Collections"]} rows={staffRows} cells={r=>[year,r.id,money(r.value)]}/>
       <PagedTable headers={["Year","Course","Enrollments"]} rows={courseRows} cells={r=>[year,r.id,r.value]}/>
     </details>

@@ -106,3 +106,7 @@
   .finance-cards>div,.academy-counts>div {padding:8px}
   .finance-cards strong {font-size:14px}
 }
+.cost-pie {width:150px;aspect-ratio:1;border-radius:50%}
+.cash-summary .gain {color:#067568}
+.cash-summary .loss {color:#a73232}
+.cash-summary span:nth-child(4)::before {display:none}

@@ -24,8 +24,9 @@ function pageNumbers(current: number, total: number) {
 }
 
 export default function PagedTable<T extends {id?: string | number}>({
-  headers, rows, cells,
+  headers, rows, cells, cards,
 }: {
+  cards?: (row:T)=>ReactNode;
   headers: string[];
   rows: T[];
   cells: (row: T) => ReactNode[];
@@ -90,15 +91,16 @@ export default function PagedTable<T extends {id?: string | number}>({
   return <div className="scroll">
     <div className="export-tools">{saved && <span role="status">Saved to {saved}</span>}<button type="button" disabled={!rows.length || saving} onClick={exportExcel}
       title="Export all matching rows across pages"><FileSpreadsheet size={16}/>{saving?"Preparing…":"Export Excel"}</button></div>
+    {cards ? <div className="slot-cards">{rows.map(row=><article key={row.id}>{cards(row)}</article>)}</div> :
     <div className="table-pan" tabIndex={0}>
     <table>
       <thead><tr>{headers.map((h,i) => <th key={i} data-action={!h||h==="Actions"}>{h || "Actions"}</th>)}</tr></thead>
       <tbody>{(printing ? rows : rows.slice(start,start + size)).map((row,i) =>
         <tr key={row.id ?? i}>{cells(row).map((value,j) => <td key={j} data-action={!headers[j]||headers[j]==="Actions"}>{value}</td>)}</tr>
       )}</tbody>
-    </table></div>
+    </table></div>}
     {!rows.length && <p>No matching records.</p>}
-    {pages > 1 && <nav className="pagination" aria-label="Table pages">
+    {!cards && pages > 1 && <nav className="pagination" aria-label="Table pages">
       {pageNumbers(current, pages).map((number, index) => number === null
         ? <span key={`gap-${index}`} aria-hidden="true">…</span>
         : <button key={number} type="button" aria-current={number === current ? "page" : undefined}

@@ -292,12 +292,12 @@ export default function App() {
     F({ ...record });
     Q("");
     A(
-      ["Daily sales", "Attendance", "Staff attendance", "Classes & Attendance"].includes(p)
+      ["Daily sales", "Attendance", "Staff attendance", "Slot overview", "Instructor report"].includes(p)
         ? today
         : "",
     );
     B(
-      ["Daily sales", "Attendance", "Staff attendance", "Classes & Attendance"].includes(p)
+      ["Daily sales", "Attendance", "Staff attendance", "Slot overview", "Instructor report"].includes(p)
         ? today
         : "",
     );
@@ -1287,17 +1287,34 @@ export default function App() {
       bucket.assigned.add(r.mid);
       if(instructor(r)) bucket.coaches.add(instructor(r));
     }
-    const slots = [...groups.values()].sort((a,b)=>a.assigned.size-b.assigned.size || a.id.localeCompare(b.id));
+    function minutes(label:string){
+      const match=label.match(/^(\d{1,2}):(\d{2})\s*(am|pm)?/i);
+      if(!match)return Infinity;
+      const hour=Number(match[1]);
+      return 60*(match[3]?hour%12+(match[3].toLowerCase()==="pm"?12:0):hour)+Number(match[2]);
+    }
+    const slots=[...groups.values()].sort((a,b)=>minutes(a.id)-minutes(b.id));
+    const peak=Math.max(1,...slots.map(t=>t.assigned.size));
     return <>
-      <h2>{weekday} · {shortDate(day)}</h2>
-      <p>Fewest scheduled members first. Scheduled counts distinct members with sessions available at the start of the day, using current assignments. Attendance uses the slot recorded at check-in. Repeat visits count once under Members present.</p>
-      {!!unknown && <p>{unknown} enrollments excluded from scheduled counts because their weekdays are unknown.</p>}
-      {grid("Time slot|Scheduled members|Members present|Check-ins|Instructors|Actions",slots,
-        t=>[t.id,t.assigned.size,t.present.size,t.visits,[...t.coaches].join(", ") || "—",
-          t.id!=="Unrecorded" && btn("View report",()=>{
-            F({report:true,day,slot:t.id});
-            A(day); B(day); Q("");
-          })],true)}
+      <h2>{weekday} &middot; {shortDate(day)}</h2>
+      <p>Colors compare scheduled headcounts across slots for this day. Repeat scans count as separate check-ins.</p>
+      {!!unknown && <p>{unknown} enrollments excluded because their weekdays are unknown.</p>}
+      <PagedTable headers={["Time slot","Scheduled members","Members present","Check-ins","Instructors"]} rows={slots}
+        cells={t=>[t.id,t.assigned.size,t.present.size,t.visits,[...t.coaches].join(", ")]}
+        cards={t=>{
+          const ratio=t.assigned.size/peak;
+          const level=!ratio?"Empty":ratio<=0.33?"Light":ratio<=0.66?"Moderate":"Busy";
+          return <div className="slot-face" data-level={level}>
+            <strong>{t.id}</strong>
+            <div><b>{t.assigned.size}</b> scheduled <small>{level}</small></div>
+            <div className="slot-meter"><i style={{width:ratio*100+"%"}}/></div>
+            <span>{t.present.size} present &middot; {t.visits} check-ins</span>
+            <span>{[...t.coaches].join(", ")||"No assigned instructor"}</span>
+            {t.id!=="Unrecorded" && btn("View report",()=>{
+              go("Instructor report","",{day,slot:t.id}); H(filter); A(day); B(day);
+            })}
+          </div>
+        }}/>
     </>;
   }
   function instructorReport() {
@@ -1382,13 +1399,9 @@ export default function App() {
     );
   }
   function screen(): ReactNode {
-    if (page === "Classes & Attendance") {
-      const report = !!f.report;
+    if (page === "Instructor report" || page === "Slot overview") {
+      const report = page==="Instructor report";
       return <div className="report">
-        <nav className="class-views" aria-label="Class views">
-          <button aria-pressed={!report} onClick={()=>patch({report:false})}>Slot overview</button>
-          <button aria-pressed={report} onClick={()=>patch({report:true})}>Instructor report</button>
-        </nav>
         <div className="class-filters">
           <label>Instructor<select value={filter} onChange={e=>H(e.target.value)}>
             <option value="">All instructors</option>
@@ -1536,7 +1549,7 @@ export default function App() {
               [
                 "Active members with receipts",
                 new Set(active.map((r) => r.mid)).size,
-                "Classes & Attendance",
+                "Instructor report",
               ],
               [
                 "Attendance today",
@@ -1564,7 +1577,7 @@ export default function App() {
                   navigate(String(p));
                   if (p === "Enquiries") F({ stage: "Due" });
                   if (p === "Receipts") patch({ renewals: true });
-                  if (p === "Classes & Attendance") F({ report: true, state: "Active" });
+                  if (p === "Instructor report") F({ report: true, state: "Active" });
                 }}
               >
                 {t}
@@ -2293,6 +2306,9 @@ export default function App() {
     );
   }
   function navigate(p: string) {
+    if ((page==="Instructor report" && p==="Slot overview") || (page==="Slot overview" && p==="Instructor report")) {
+      go(p,"",{day:f.day}); H(filter); return;
+    }
     if (p === "Salary rates" && admin) go(p,"form",salaryRates);
     else if (p === "GST settings" && admin) go(p, "form", { gst: company.gst });
     else if (p === "Company" && admin) edit(p, { ...company, gstin });
@@ -2318,7 +2334,8 @@ export default function App() {
       "Members",
       "Attendance",
       "Staff attendance",
-      "Classes & Attendance",
+      "Slot overview",
+      "Instructor report",
     ],
     [
       "Payments",

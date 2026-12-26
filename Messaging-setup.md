@@ -47,3 +47,5 @@ Keep the app open with internet access. **WhatsApp settings** shows the latest 2
 Admins can open **Academy settings ? WhatsApp templates** to edit WhatsApp Web drafts. Choose a message, insert fields with the buttons, check the sample and save. Restore default needs a save as well. Registration, staff, enquiry and session drafts use these settings across the app. Automatic delivery uses the separate Meta template names.
 
 Search the recipient list to open one draft at a time. Check the recipient and message before sending. No batch or scheduled messages are sent by the editor. Birthdays and wedding anniversaries use optional member dates. Expiry groups use the latest non-cancelled membership with sessions left. Choose absent members and upgrade candidates manually. For attachments, use the receipt or staff QR screen.
+
+Use **Add template** to create a named member draft with an optional image. Custom drafts support {name}, {academy} and {id}. After saving, select the template and search for a recipient. This does not create an automatic event or register a template with Meta.

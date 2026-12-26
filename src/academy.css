@@ -451,3 +451,15 @@
 }
 .academy .overview-day + .metrics {grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}
 .academy .overview-day + .metrics button {padding:14px;font-size:14px;margin:0}
+.slot-cards {display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+.slot-face {--tone:#50667c;--wash:#f2f6fa;display:grid;gap:10px;height:100%;padding:18px;border-radius:14px;border-top:4px solid var(--tone);background:var(--wash);font-size:14px;break-inside:avoid}
+.slot-face[data-level=Light] {--tone:#00766a;--wash:#e7f8f4}
+.slot-face[data-level=Moderate] {--tone:#146ab2;--wash:#eaf4ff}
+.slot-face[data-level=Busy] {--tone:#a4540a;--wash:#fff3e3}
+.slot-face strong {font-size:18px}
+.slot-face b {font-size:24px}
+.slot-face small {float:right;color:var(--tone);font-weight:700;margin-top:7px}
+.slot-meter {height:6px;background:#102e4314;border-radius:4px}
+.slot-meter i {display:block;height:100%;border-radius:4px;background:var(--tone)}
+.academy .slot-face button {background:white;color:var(--tone);align-self:end}
+.slot-face,.cost-pie {print-color-adjust:exact}

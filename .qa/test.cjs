@@ -347,17 +347,17 @@ const { chromium } = require("playwright-core");
       await p.getByText(count+" walk-ins",{exact:true}).waitFor();
       await p.getByRole("button",{name:"Delete",exact:true}).first().click();
     };
-    await click("Classes & Attendance");
-    if(!await p.locator("tbody tr").filter({hasText:"11:30"}).count()) await click("2");
-    const busySlot = await p.locator("tbody tr").filter({hasText:"11:30"}).first().locator("td").allTextContents();
-    if(busySlot[2]!=="1" || busySlot[3]!=="2") throw Error("Slot count "+busySlot);
+    await click("Slot overview");
+    await p.screenshot({path:".qa/target/slots.png"});
+    const busySlot=p.locator(".slot-face").filter({hasText:"11:30"}).first();
+    await busySlot.getByText(/1 present.*2 check-ins/).waitFor();
     const downloaded = p.waitForEvent("download");
     await click("Export Excel");
     await (await downloaded).saveAs(".qa/target/slot-test.xlsx");
     const sheet = require("node:child_process").execFileSync("python", ["-c",
       "import zipfile,xml.etree.ElementTree as E; z=zipfile.ZipFile('.qa/target/slot-test.xlsx'); print(len(E.fromstring(z.read('xl/worksheets/sheet1.xml')).findall('.//{*}row')))"]);
     if(Number(sheet)<=9) throw Error("Export should include subsequent pages");
-    await p.locator("tbody tr").filter({hasText:"11:30"}).first().getByText("View report").click();
+    await busySlot.getByText("View report").click();
     if(!(await p.getByLabel("Time slot").inputValue()).includes("11:30")) throw Error("Slot filter lost");
     await p.getByText(/2 check-ins in period/).waitFor();
     if(await p.locator("main table").count()!==2) throw Error("Repeated slot summary");
@@ -477,7 +477,6 @@ const { chromium } = require("playwright-core");
     await fill("Name", "Second");
     await contact();
     await click("Save");
-    await click("Classes & Attendance");
     await click("Instructor report");
     await p.getByLabel("Instructor").selectOption({ label: "Coach" });
     await p.getByText(/1 students.*1 enrollments.*1 check-ins/).waitFor();
@@ -485,7 +484,6 @@ const { chromium } = require("playwright-core");
     await choose("Instructor");
     await click("Save receipt");
     await p.locator(".paper").waitFor();
-    await click("Classes & Attendance");
     await click("Instructor report");
     await p.getByLabel("Instructor").selectOption({ label: "Coach" });
     await p.getByText(/0 students.*0 enrollments.*1 check-ins/).waitFor();
@@ -537,7 +535,7 @@ const { chromium } = require("playwright-core");
     await p.locator(".monthly-bars button:enabled").last().click();
     if(await p.locator(".monthly-bars button[aria-pressed=true]").count()!==1) throw Error("Month selection failed");
     await p.locator(".academy-analytics summary").click();
-    await p.getByRole("columnheader",{name:"Net cash flow"}).waitFor();
+    await p.getByRole("columnheader",{name:"Cash profit"}).waitFor();
     for(const width of [1024,1440]) {
       await p.setViewportSize({width,height:950});
       if(!await p.locator(".academy-analytics").evaluate(el=>el.scrollWidth<=el.clientWidth)) throw Error("Report overflow");
@@ -610,7 +608,7 @@ const { chromium } = require("playwright-core");
     };
     const checkTabs = async admin => {
       const expected = {
-        Workspace: ["Overview", "Enquiries", "Members", "Attendance", "Staff attendance", "Classes & Attendance"],
+        Workspace: ["Overview", "Enquiries", "Members", "Attendance", "Staff attendance", "Slot overview", "Instructor report"],
         Payments: ["Receipts", "Balance payment", "Cancelled receipts", ...(admin ? ["Validity extension"] : [])],
         Sales: admin ? ["Daily sales", "Sales report", "Sales services", "Expenses"] : ["Daily sales"],
       };

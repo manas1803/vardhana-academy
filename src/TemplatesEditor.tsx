@@ -37,6 +37,7 @@ type Props={company:Row; members:Row[]; enquiries:Row[]; receipts:Row[]; staff:R
 
 function audience(key:string,p:Props):[string,Row[]] {
  const {today,members,receipts,shift,remaining,due}=p;
+ if(key==="new"||key.startsWith("custom:"))return ["Members",members];
  if(key==="staff")return ["Staff members",p.staff];
  if(key==="follow")return ["Open enquiries due for follow-up",p.enquiries.filter(e=>!e.mid && e.follow && e.follow<=today)];
  if(key==="enquiry"||key==="trial")return ["Open enquiries",p.enquiries.filter(e=>!e.mid)];
@@ -68,7 +69,13 @@ function audience(key:string,p:Props):[string,Row[]] {
 
 export default function TemplatesEditor(p:Props){
  const [key,choose]=useState("welcome");
- const [title,original,extra]=catalog[key];
+ const [creating,start]=useState(false);
+ const [name,rename]=useState("");
+ const custom=Object.keys(p.company.waTemplates||{}).filter(k=>k.startsWith("custom:"));
+ const options=[...Object.keys(catalog),...custom];
+ const label=(id:string)=>catalog[id]?.[0]??id.slice(7);
+ const duplicate=creating && options.some(id=>label(id).toLowerCase()===name.trim().toLowerCase());
+ const [title,original,extra]=catalog[key]??[creating?"Message":label(key),"","id"];
  const saved:string=p.company.waTemplates?.[key]??original;
  const [text,edit]=useState<string>();
  const body=text??saved;
@@ -77,13 +84,14 @@ export default function TemplatesEditor(p:Props){
  const [loading,wait]=useState(false);
  const upload=useRef<HTMLInputElement>(null);
  const image=pending??stored;
- const dirty=body!==saved||image!==stored;
+ const dirty=creating||body!==saved||image!==stored;
  function save(){
+   const target=creating?"custom:"+name.trim():key;
    const images={...p.company.waImages};
-   if(image)images[key]=image;
-   else delete images[key];
-   p.save({...p.company.waTemplates,[key]:body},images,()=>{
-     edit(undefined); setImage(undefined); notify("Template saved.");
+   if(image)images[target]=image;
+   else delete images[target];
+   p.save({...p.company.waTemplates,[target]:body},images,()=>{
+     choose(target);start(false);edit(undefined); setImage(undefined); notify("Template saved.");
    });
  }
  const [note,notify]=useState("");
@@ -98,10 +106,19 @@ export default function TemplatesEditor(p:Props){
  return <div className="wa-config">
  <div className="wa-heading"><div><strong>WhatsApp Web drafts</strong>
  <p>Automatic messages use the approved Meta names in WhatsApp settings. Editing these drafts leaves them unchanged.</p></div></div>
+ <div className="wa-check">
+ {creating?<><label>Template name<input autoFocus maxLength={60} value={name} disabled={p.busy} onChange={e=>rename(e.target.value)}/></label>
+ <button disabled={loading||p.busy} onClick={()=>{start(false);choose("welcome");edit(undefined);setImage(undefined);notify("")}}>Cancel</button>
+ {duplicate&&<span role="alert">Choose a unique template name.</span>}</>:<>
  <label>Message template<select disabled={p.busy||loading} value={key} onChange={e=>{
    if(dirty&&!confirm("Discard your unsaved changes?"))return;
    choose(e.target.value); setImage(undefined); edit(undefined); notify(""); filter("");
- }}>{Object.entries(catalog).map(([id,[name]])=><option key={id} value={id}>{name}</option>)}</select></label>
+ }}>{options.map(id=><option key={id} value={id}>{label(id)}</option>)}</select></label>
+ <button disabled={loading||p.busy} onClick={()=>{
+   if(dirty&&!confirm("Discard your unsaved changes?"))return;
+   start(true);rename("");choose("new");edit("");setImage(undefined);notify("");filter("");
+ }}>Add template</button></>}
+ </div>
  <div className="fields">
  <div><label>{title}<textarea ref={area} rows={6} maxLength={1024} disabled={p.busy} value={body} onChange={e=>{edit(e.target.value);notify("")}}/></label>
  <small>{body.length} / 1024 characters</small>
@@ -130,14 +147,14 @@ export default function TemplatesEditor(p:Props){
  <p>{error||render({name:"Ananya",id:key==="staff"?"ST100IN":"2194",course:"Learn to swim",remaining:4,end:"15 Jan 2027",balance:"INR 1,500"})}</p></section>
  </div>
  <div className="wa-check">
- <button className="main" disabled={loading||!!error||!dirty||p.busy} onClick={save}>Save template</button>
- <button disabled={p.busy||loading} onClick={()=>{setImage("");edit(original);notify("")}}>Restore default</button>
+ <button className="main" disabled={loading||!!error||!dirty||p.busy||duplicate||(creating&&!name.trim())} onClick={save}>Save template</button>
+ {catalog[key]&&<button disabled={p.busy||loading} onClick={()=>{setImage("");edit(original);notify("")}}>Restore default</button>}
  <span role="status">{note||(dirty?"Unsaved changes":"")}</span></div>
- <h3>{group}</h3>
+ {!creating&&<><h3>{group}</h3>
  <p>Review each chat before sending. Attach documents separately or use the receipt and staff card screens for QR sharing.</p>
  <input aria-label="Find recipient" placeholder="Search by name, ID or phone" value={search} onChange={e=>filter(e.target.value)}/>
  <PagedTable key={key+":"+search} headers={["ID","Recipient","Phone","Actions"]} rows={rows}
  cells={m=>[m.id,m.name,m.phone,<button disabled={loading||dirty||!!error||p.busy} onClick={()=>openChat(p.phone(m),render(m),true,image)}>Open WhatsApp</button>]}/>
- {!rows.length&&<p>No matching recipients with a valid WhatsApp number.</p>}
+ {!rows.length&&<p>No matching recipients with a valid WhatsApp number.</p>}</>}
  </div>
 }
