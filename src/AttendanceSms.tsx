@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Settings2, X } from "lucide-react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 const states: Record<string,string> = {
@@ -14,6 +15,7 @@ const states: Record<string,string> = {
 export default function AttendanceSms({admin, enabled, onEnabled, event, receipt}: {
   admin:boolean; enabled:boolean; onEnabled:()=>void; event?:string; receipt?:string;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const [status,setStatus] = useState("");
   const [saving,setSaving] = useState(false);
   const [error,setError] = useState("");
@@ -39,12 +41,19 @@ export default function AttendanceSms({admin, enabled, onEnabled, event, receipt
     void refresh();
     return ()=>{ closed=true; clearTimeout(timer); };
   },[event,receipt,desktop,enabled]);
-  if (!desktop) return <p>Automatic SMS requires the desktop app.</p>;
+  const indicator = <><i className={enabled ? "enabled" : ""}/>SMS {enabled ? "on" : "off"}</>;
   return <>
-    {!enabled && <p>Attendance SMS is off. An administrator must configure MSG91.</p>}
-    {status && <p role="status">{status}</p>}
-    {admin && <details className="profile-details">
-      <summary>Attendance SMS settings{enabled ? " · enabled" : ""}</summary>
+    {status && <span className="sms-delivery" aria-live="polite">{status}</span>}
+    {admin && desktop ? <button type="button" className="sms-indicator" title="Attendance SMS settings"
+      aria-label={`Attendance SMS settings, SMS ${enabled ? "on" : "off"}`}
+      onClick={()=>dialog.current?.showModal()}>{indicator}<Settings2 size={16}/></button>
+      : <span className="sms-indicator" title={desktop ? "Managed by an administrator" : "SMS requires the desktop app"}>{indicator}</span>}
+    {admin && desktop && <dialog className="sms-dialog" ref={dialog} aria-labelledby="sms-title"
+      onClose={()=>{dialog.current?.querySelector("form")?.reset();setError("");document.getElementById("scan")?.focus();}}>
+      <div className="attendance-heading">
+        <h2 id="sms-title">Attendance SMS settings</h2>
+        <button type="button" aria-label="Close SMS settings" onClick={()=>dialog.current?.close()}><X size={18}/></button>
+      </div>
       <p>Send one SMS for each new check-in, including repeat visits and manually entered dates. Provider charges apply. Keep Vardhana open for retries.</p>
       <p>Use an approved MSG91 template with VAR1 for MID, VAR2 for days until expiry, VAR3 for expiry date and VAR4 for sessions remaining.</p>
       <form onSubmit={async e=>{
@@ -59,7 +68,7 @@ export default function AttendanceSms({admin, enabled, onEnabled, event, receipt
           await invoke("messaging",{action:"attendance_setup", params:{auth,attendance}});
           form.reset();
           onEnabled();
-          form.closest("details")?.removeAttribute("open");
+          dialog.current?.close();
         } catch(e) {setError("Unable to save SMS settings. "+String(e));}
         finally {setSaving(false);}
       }}>
@@ -70,6 +79,6 @@ export default function AttendanceSms({admin, enabled, onEnabled, event, receipt
         <button className="main" disabled={saving}>Save and enable automatic SMS</button>
         {error && <p role="alert">{error}</p>}
       </form>
-    </details>}
+    </dialog>}
   </>;
 }

@@ -396,3 +396,62 @@
   .assigned-students :is(td,th):nth-child(6) { display: none; }
   .academy .assigned-students .receipt-meta { padding: 0; margin-top: 2px; }
 }
+.attendance-page { container-type: inline-size; }
+.attendance-heading, .attendance-heading h2, .checkin-controls button,
+.attendance-page .sms-indicator { display: flex; align-items: center; gap: 9px; }
+.academy .attendance-heading h2 { margin: 0; font-size: 18px; }
+.attendance-heading h2 svg { color: #087f77; }
+.attendance-page .sms-indicator, .sms-dialog .attendance-heading button {
+  margin: 0 0 0 auto;
+  font-size: 13px;
+  border-radius: 20px;
+  padding: 7px 12px;
+  white-space: nowrap;
+}
+.sms-indicator i { width: 8px; height: 8px; background: #879ca9; border-radius: 50%; }
+.sms-indicator i.enabled { background: #13aa84; }
+.sms-delivery { margin-left: 12px; color: #526d7e; font-size: 13px; }
+.sms-dialog { width: min(580px,90vw); padding: 25px; border: none; border-radius: 16px; color: #153247; }
+.sms-dialog::backdrop { background: #102c3b66; }
+.sms-dialog p { line-height: 1.5; }
+.academy .sms-dialog .fields { grid-template-columns: 1fr 1fr; }
+.checkin-controls,.history-filters {
+  display: grid;
+  grid-template-columns: minmax(195px,1fr) minmax(165px, .45fr) auto auto;
+  align-items: end;
+  gap: 14px;
+  margin: 16px 0 0;
+}
+.attendance-page :is(.checkin-controls,.history-filters) :is(input,select,button) {
+  margin: 6px 0 0; height: 44px; font-size: 14px;
+}
+.attendance-page :is(.checkin-controls,.history-filters) button {
+  white-space: nowrap; justify-content: center; padding-inline: 15px;
+}
+.attendance-page :is(.checkin-controls,.history-filters) label { font-size: 13px; color: #465f72; }
+.checkin-controls label:nth-of-type(3), .checkin-controls video { grid-column: 1 / -1; }
+.checkin-controls video { justify-self: center; }
+.attendance-page .scan-feedback { margin-top: 15px; padding: 12px 16px; font-size: 14px; }
+.attendance-page .scan-feedback > div { display: flex; gap: 6px 15px; align-items: baseline; flex-wrap: wrap; }
+.attendance-page .scan-feedback span { margin: 0; }
+.attendance-page .scan-feedback svg { width: 20px; }
+.history-title { border-top: 1px solid #dfe8ec; margin-top: 24px; padding-top: 22px; }
+.history-title span { padding: 4px 10px; border-radius: 15px; font-size: 13px; background: #e5f6f2; color: #08675f; font-weight: 600; }
+.history-filters { grid-template-columns: minmax(190px,1fr) repeat(2,minmax(155px, .4fr)) auto; }
+.attendance-page .history-filters .bar { display: contents; }
+.history-filters > label div { position: relative; }
+.history-filters svg { position: absolute; left: 12px; top: 20px; color: #668394; pointer-events: none; }
+.academy .history-filters .search { padding-left: 36px; max-width: none; }
+.attendance-page .scroll :is(td,th) { padding: 12px; min-width: 0; white-space: nowrap; overflow-wrap: normal; }
+.attendance-page .scroll th { font-size: 13px; }
+.attendance-page .scroll td:nth-child(1), .attendance-page .scroll td:nth-child(3) { white-space: normal; overflow-wrap: break-word; }
+.attendance-page .scroll td:nth-child(4) span { color: #60788b; }
+.attendance-page .scroll td button:not(:hover) { color: #a22b23; background: #fff2f0; }
+.attendance-page .scroll td button:hover { background: #a22b23; }
+.attendance-page .scroll td:last-child, .attendance-page .scroll th:last-child { text-align: right; }
+@container (max-width: 820px) {
+  .checkin-controls { grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .history-filters { grid-template-columns: 1fr 1fr auto; gap: 8px 12px; }
+  .history-filters > label { grid-column: 1 / -1; }
+  .attendance-page .scroll :is(td,th) { padding: 8px 6px; font-size: 13px; }
+}

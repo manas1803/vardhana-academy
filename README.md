@@ -63,6 +63,12 @@ Build with npm run build, then run npm run preview -- --port 5188 --strictPort. 
 - Sales ? Sales report shows payments received over 30, 60 or 90 days. The 30-day estimate uses the daily average including zero-payment days. Use Print / Save PDF for a copy.
 - Staff registration assigns a number starting at 100 with a designation suffix. Opening older desktop databases migrates numeric staff IDs and updates receipt and attendance links. Back up the closed database before upgrading.
 
+## Entrance scanner
+
+Set a 2D QR reader to USB HID keyboard mode with a single Enter suffix. In Attendance, choose **Scanner mode** and keep the app in the foreground. This mode accepts membership QR codes only. Use the regular Attendance screen for manual MIDs, backdated entries, camera scans or choosing between multiple eligible courses. Exit and sign out returns to login.
+
+A successful scan displays the first name, expiry date and sessions left. Every valid scan consumes one session, including immediate repeats of the same QR on any signed-in tab. Delete accidental check-ins from Attendance history to restore sessions. SMS delivery requires configured MSG91 service. The scanner does not capture input while another application is active.
+
 ## Workspace workflow
 
 1. Use Overview to open due enquiries, renewals, outstanding balances and today's attendance. A renewal appears when the latest active membership ends within seven days and has sessions left.

@@ -225,14 +225,77 @@
     await click("Record payment");
     await draft("Open WhatsApp Web", /^Welcome to Vardhana Academy$/);
     await p.locator(".paper").waitFor();
+    await click("Members");
+    await click("Add member");
+    const draftName = p.getByLabel(/^Name/).first();
+    await draftName.focus();
+    await p.keyboard.type("Vardhana");
+    await draftName.evaluate(el=>el.setSelectionRange(3,5));
+    for (const [code,message] of [
+      ["VA-999999-999999","Check-in unsuccessful"],
+      ["VA-1000-1",null],
+      ["VA-1000-1",/18 sessions left/]
+    ]) {
+      await p.keyboard.type(code);
+      await p.keyboard.press("Enter");
+      if (message) await p.locator(".scan-toast").getByText(message).waitFor();
+      if (!await draftName.evaluate(el=>el===document.activeElement && el.value==="Vardhana" &&
+          el.selectionStart===3 && el.selectionEnd===5)) throw Error("Scan disturbed enrollment");
+    }
+    console.log("Background check-in, immediate repeat scans and enrollment focus passed");
     await click("Attendance");
+    const removeVisit = async count => {
+      await p.getByText(count+" walk-ins",{exact:true}).waitFor();
+      await p.getByRole("button",{name:"Delete",exact:true}).first().click();
+    };
+    await removeVisit(2);
+    await p.getByText("1 walk-in").waitFor();
+    const attendancePage=p.locator(".attendance-page");
+    for (const width of [1600,1366,1024]) {
+      await p.setViewportSize({width,height:950});
+      if(!await attendancePage.evaluate(el=>el.scrollWidth<=el.clientWidth)) throw Error("Attendance overflow at "+width);
+      if(process.env.CHECK_LAYOUT) await attendancePage.screenshot({path:".qa/target/attendance-"+width+".png"});
+    }
+    await p.setViewportSize({width:1366,height:900});
+    await p.getByLabel("Search members").fill("Unmatched");
+    await p.getByText("0 walk-ins").waitFor();
+    await click("Today");
+    await p.getByText("1 walk-in").waitFor();
     await click("Scan with camera");
-
-    await p.getByText("1 walk-ins").waitFor();
-    await click("Scan with camera");
+    await attendancePage.getByText("Check-in successful").waitFor();
+    await removeVisit(2);
+    await p.getByText("1 walk-in").waitFor();
+    await p.locator("#scan").focus();
+    for(let i=0;i<2;i++) {
+      await p.keyboard.type("VA-1000-1");
+      await p.keyboard.press("Enter");
+    }
+    await removeVisit(3);
+    await removeVisit(2);
+    await p.getByText("1 walk-in").waitFor();
+    await click("Scanner mode");
+    const scanQR=async code=>{
+      if(!await p.getByLabel("Membership QR scanner").evaluate(el=>el===document.activeElement))
+        throw Error("Scanner lost focus");
+      await p.keyboard.type(code);
+      await p.keyboard.press("Enter");
+    };
+    await scanQR("1000");
+    await p.getByText("Check-in unsuccessful").waitFor();
+    await scanQR("VA-1000-1");
+    await p.getByText("Check-in successful").waitFor();
+    await scanQR("VA-1000-1");
+    await p.getByText(/17 sessions left/).waitFor();
+    if(await p.locator("aside,table").count()) throw Error("Private data visible in station");
+    await click("Exit and sign out");
+    await fill("User ID", "AD100");
+    await fill("Password", "testdemo");
+    await click("Sign in");
+    await click("Attendance");
+    await removeVisit(3);
     await p.getByText("2 walk-ins").waitFor();
     await p.getByRole("button",{name:"Delete",exact:true}).first().click();
-    await p.getByText("1 walk-ins").waitFor();
+    await p.getByText("1 walk-in").waitFor();
     if(await p.getByText("WhatsApp update").count()) throw Error("Manual attendance message shown");
     await p.reload();
     await fill("User ID", "AD100");
@@ -245,7 +308,7 @@
     await assertId("AD102");
     await click("Attendance");
     console.log(await p.locator("tbody").innerText());
-    await p.getByRole("cell", { name: "19", exact: true }).waitFor();
+    await p.locator(".attendance-page tbody td:nth-child(4)").getByText("19",{exact:true}).waitFor();
     await click("Overview");
     await p.getByRole("button", { name: /Attendance today.*1/ }).waitFor();
     await click("Members");
@@ -306,7 +369,7 @@
     await click("Mark attendance");
     await p.getByText("2 walk-ins").waitFor();
     await p.getByRole("button",{name:"Delete",exact:true}).first().click();
-    await p.getByText("1 walk-ins").waitFor();
+    await p.getByText("1 walk-in").waitFor();
     // Move forward two days so the enrollment covers yesterday.
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -323,7 +386,7 @@
     await p.getByRole("status").filter({ hasText: backfill }).waitFor();
     if ((await visitDate.inputValue()) !== backfill)
       throw new Error("Attendance lost the selected backfill date");
-    await p.getByRole("cell", { name: "18", exact: true }).waitFor();
+    await p.locator(".attendance-page tbody td:nth-child(4)").getByText("18",{exact:true}).waitFor();
     console.log("Six-tab checks passed");
     await click("Validity extension");
     await choose("Receipt");
@@ -433,9 +496,8 @@
     await click("Attendance");
     for(const id of ["1000","VA-1000-1"]){
       await fill("Scan",id);
-      const dialog=p.waitForEvent("dialog");
       await click("Mark attendance");
-      if(!(await dialog).message().includes("inactive"))throw Error("Inactive visit allowed");
+      await p.getByRole("status").filter({hasText:"inactive"}).waitFor();
     }
     await p.reload();
     await signIn("AD100");
@@ -445,7 +507,7 @@
     await click("Attendance");
     await fill("Scan","1000");
     await click("Mark attendance");
-    await p.getByText("1 walk-ins").waitFor();
+    await p.getByText("1 walk-in").waitFor();
     await click("Members");
     await memberAction("Permanently delete");
     await p.getByText(/2 enrollment receipts/).waitFor();

@@ -1,9 +1,12 @@
 ﻿import { useEffect, useRef, useState } from "react";
+import { enableScanAudio } from "./CheckInStation";
+import { Camera } from "lucide-react";
 import jsQR from "jsqr";
 
 export default function Scanner({
-  onRead,
+  onRead, onError,
 }: {
+  onError: (message:string)=>void;
   onRead: (code: string) => void;
 }) {
   const [enabled, set] = useState(false);
@@ -34,8 +37,7 @@ export default function Scanner({
         if (code) {
           stop();
           set(false);
-          if (/^VA-\d+-\d+$/.test(code.data)) latest.current(code.data);
-          else alert("Use a Vardhana membership QR code");
+          latest.current(code.data);
           return;
         }
       }
@@ -56,7 +58,7 @@ export default function Scanner({
         if (!done) {
           stop();
           set(false);
-          alert("Camera unavailable. Use a scanner or enter the MID.");
+          onError("Camera unavailable. Use a scanner or enter the MID.");
         }
       }
     }
@@ -64,11 +66,11 @@ export default function Scanner({
     return stop;
   }, [enabled]);
   return (
-    <div>
-      {enabled && <video ref={video} autoPlay muted playsInline />}
-      <button type="button" onClick={() => set(!enabled)}>
-        {enabled ? "Stop camera" : "Scan with camera"}
+    <>
+      <button type="button" onClick={() => {enableScanAudio(); set(!enabled);}}>
+        <Camera size={17}/> {enabled ? "Stop camera" : "Scan with camera"}
       </button>
-    </div>
+      {enabled && <video ref={video} autoPlay muted playsInline />}
+    </>
   );
 }

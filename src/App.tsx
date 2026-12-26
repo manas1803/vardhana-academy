@@ -1,7 +1,10 @@
+import { ScanLine, Search, Check } from "lucide-react";
+import CheckInStation, { enableScanAudio, scanTone, ScanFeedback, type ScanResult } from "./CheckInStation";
 import PagedTable from "./PagedTable";
 import SalesReport from "./SalesReport";
 import ScheduleForm from "./ScheduleForm";
 import Scanner from "./Scanner";
+import BackgroundScanner from "./BackgroundScanner";
 import AttendanceSms from "./AttendanceSms";
 import WhatsApp, { openWelcome } from "./WhatsApp";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -305,6 +308,7 @@ export default function App() {
     changes: Record<string, Row[]>,
     after: () => void,
     counts: Partial<DB> = {},
+    onFailure?: () => void,
   ) {
     S(true);
     const next = {
@@ -325,6 +329,7 @@ export default function App() {
       setDB(next);
       after();
     } catch {
+      if (onFailure) return onFailure();
       alert(
         "Save failed. Check storage or reopen to load changes from another window.",
       );
@@ -1098,62 +1103,67 @@ export default function App() {
       </>
     );
   }
-  function checkIn(scanned?: string) {
-    const code = (scanned || f.code || "").trim(),
-      mid = scanMember(code);
-    if (inactiveIds.has(mid)) return alert("This member is inactive. Ask an administrator to reactivate them.");
-    const eligible = receipts.filter(
-      (r) =>
-        r.mid === mid &&
-        r.start <= f.date &&
-        r.end >= f.date &&
-        remaining(r) > 0,
-    );
-    const r =
-      eligible.length === 1
-        ? eligible[0]
-        : eligible.find((x) => x.id === f.receipt);
-    if (!r && eligible.length) patch({code,receipt:""});
-    if (!r)
-      return alert(
-        eligible.length
-          ? "Select the receipt for this session"
-          : "No valid course with sessions remaining",
-      );
-    commit(
-      {
-        Attendance: put("Attendance", {
-          smsRemaining: remaining(r) - 1,
-          inTime: new Date().toTimeString().slice(0,8),
-          mid,
-          receipt: r.id,
-          date: f.date,
-          name: person(r).name,
-          teacher: r.teacher,
-          instructor: instructor(r),
-          slot: r.slot,
-        }),
-      },
-      () => {
-        go("Attendance", "form", {
-          smsEvent: channels.sms ? id : undefined, smsReceipt: r.id,
-          date: f.date,
-          notice:
-            person(r).name +
-            " · " +
-            f.date +
-            " · " +
-            (remaining(r) - 1) +
-            " sessions left",
-        });
-        A(f.date);
-        B(f.date);
-        setTimeout(
-          () => document.querySelector<HTMLInputElement>("#scan")?.focus(),
-          50,
-        );
-      },
-    );
+  const station = page === "Attendance" && mode === "station";
+  function scanResult(result: ScanResult, extra: Row = {}) {
+    F({date: f.date, result, ...extra});
+    if (!station) {
+      requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#scan")?.focus());
+    }
+    scanTone(result.kind);
+  }
+  function scanError(detail: string) {
+    scanResult({kind:"error",title:"Check-in unsuccessful",detail});
+  }
+  function checkIn(scanned?: string, notify?: (result: ScanResult) => void) {
+    if (busy) return;
+    enableScanAudio();
+    const report = notify ? (result: ScanResult) => {
+      notify(result);
+      scanTone(result.kind);
+    } : scanResult;
+    const fail = (detail: string) => report({kind:"error",title:"Check-in unsuccessful",detail});
+    const code = (scanned ?? f.code ?? "").trim().toUpperCase();
+    const date = station || notify ? localDay() : f.date;
+    if (!date || date > localDay()) return fail("Choose a valid attendance date.");
+    if (scanned !== undefined && !/^VA-\d+-\d+$/.test(code))
+      return fail("Use a Vardhana membership QR code.");
+    const mid = scanMember(code);
+    if (!mid || !find("Members",mid)) return fail("Member not found. Check the code or contact reception.");
+    if (inactiveIds.has(mid)) return fail("This member is inactive. Contact reception.");
+    const now = Date.now();
+    const courses = receipts.filter(r=>r.mid === mid);
+    const valid = courses.filter(r=>r.start <= date && date <= r.end);
+    const eligible = valid.filter(r=>remaining(r)>0);
+    if (!eligible.length) {
+      if (valid.length) return fail("No sessions remaining. Contact reception.");
+      if (courses.length && courses.every(r=>r.end < date)) return fail("Membership expired. Contact reception.");
+      return fail("No active course for this date. Contact reception.");
+    }
+    const r = eligible.length === 1 ? eligible[0]
+      : !scanned && eligible.find(x=>x.id === f.receipt);
+    if (!r) {
+      if (notify) return fail("Multiple courses available. Select a receipt in Attendance.");
+      if (station) return fail("Multiple courses available. Check in at reception.");
+      return report({kind:"error",title:"Multiple courses available",
+        detail:"Select the receipt for this session."}, {code});
+    }
+    const left = remaining(r)-1;
+    const memberName = person(r).name;
+    commit({
+      Attendance: put("Attendance", {
+        recordedAt: now,
+        smsRemaining: left,
+        inTime: new Date(now).toTimeString().slice(0,8),
+        mid, receipt:r.id, date, name:memberName, teacher:r.teacher,
+        instructor:instructor(r), slot:r.slot,
+      }),
+    }, () => {
+      report({kind:"success", title:"Check-in successful",
+        detail: [station ? memberName.split(" ")[0] : memberName, station ? "Valid until "+r.end : date,
+          left + (left === 1 ? " session left" : " sessions left")].join(" \u00b7 ")},
+        {date, smsEvent:channels.sms ? id : undefined, smsReceipt:r.id});
+      if (!station && !notify) { A(date); B(date); Q(""); }
+    }, {}, ()=>fail("Could not save attendance. Ask reception to reopen the app."));
   }
   const receiptIndex = new Map(receipts.map(r => [r.id, r]));
   const validVisits = rows("Attendance").filter(a =>
@@ -1846,60 +1856,60 @@ export default function App() {
       const choices = receipts.filter(
         (r) =>
           !inactiveIds.has(r.mid) &&
-          r.mid === scanMember(f.code?.trim() || "") &&
+          r.mid === scanMember(f.code?.trim().toUpperCase() || "") &&
           remaining(r) &&
           r.start <= f.date &&
           r.end >= f.date,
       );
       return (
-        <>
-          <AttendanceSms admin={admin} enabled={channels.sms}
-            onEnabled={()=>setChannels(old=>({...old,sms:true}))}
-            event={f.smsEvent} receipt={f.smsReceipt} />
-          {form(
-            <>
-              {f.notice && <p role="status">{f.notice}</p>}
-              <Scanner
-                onRead={(code) => {
-                  if (f.date && f.date <= today && !busy) checkIn(code);
-                  else alert("Choose a valid date");
-                }}
-              />
-              {field("code", "Scan QR or enter MID", "text", false, {
-                id: "scan",
-                autoFocus: true,
-              })}
-              {date}
-              {choices.length > 1 && lookup(choices)}
-            </>,
-            "Mark attendance",
-            () => checkIn(),
-          )}
-          {range}
-          {search}
-          <h2>{list.length} walk-ins</h2>
+        <div className="attendance-page">
+          <div className="attendance-heading">
+            <h2><ScanLine size={21}/>Member check-in</h2>
+            <AttendanceSms admin={admin} enabled={channels.sms}
+              onEnabled={()=>setChannels(old=>({...old,sms:true}))}
+              event={f.smsEvent} receipt={f.smsReceipt} />
+          </div>
+          <form className="checkin-controls" onSubmit={e=>{e.preventDefault();checkIn();}}>
+            {field("code", "Scan QR or enter MID", "text", false, {
+              id: "scan", autoFocus: true, autoComplete: "off", placeholder:"Scan a card or type the member ID",
+              onKeyDown: enableScanAudio,
+              onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+                patch({code:e.target.value, receipt:"", result:undefined}),
+            })}
+            {field("date","Check-in date","date",false,{max:today,
+              onChange:(e:React.ChangeEvent<HTMLInputElement>)=>patch({date:e.target.value,receipt:"",result:undefined})})}
+            <Scanner onRead={checkIn} onError={scanError}/>
+            <button className="main" disabled={busy}><Check size={18}/>Mark attendance</button>
+            {choices.length > 1 && lookup(choices)}
+          </form>
+          {f.result && <ScanFeedback result={f.result}/>}
+          <div className="attendance-heading history-title">
+            <h2>Attendance history</h2>
+            <span>{list.length} {list.length===1 ? "walk-in" : "walk-ins"}</span>
+          </div>
+          <div className="history-filters">
+            <label>Search members<div><Search size={16}/>{search}</div></label>
+            {range}
+            <button type="button" onClick={()=>{A(today);B(today);Q("");}}>Today</button>
+          </div>
           {grid(
-            "MID|Name|Date / time|Remaining|Sessions|Instructor|Timing|Receipt|",
+            "Member|Check-in|Instructor|Sessions left|Receipt" + (admin ? "|Actions" : ""),
             list,
             (a) => {
-              const r = find("Receipts", a.receipt)!;
+              const r = find("Receipts", a.receipt);
+              const sessions = r?.sessions ?? a.sessions;
               return [
-                a.mid,
-                a.name,
-                [a.date,a.inTime].join(" "),
-                r ? remaining(r) : a.remaining,
-                r?.sessions ?? a.sessions,
-                a.instructor || (r && instructor(r)),
-                a.slot || r?.slot || a.inTime,
+                <><strong>{a.name}</strong><span className="receipt-meta">MID {a.mid}</span></>,
+                <>{shortDate(a.date)}<span className="receipt-meta">{a.inTime}</span></>,
+                <>{a.instructor || (r && instructor(r))}<span className="receipt-meta">{a.slot || r?.slot}</span></>,
+                <><strong>{r ? remaining(r) : a.remaining}</strong>{sessions && <span> / {sessions}</span>}</>,
                 r?.id || "Unlinked",
-                <>
-                  {admin && !a.sourceCourse && btn("Delete", () => remove(a))}
-                </>,
+                ...(admin ? [!a.sourceCourse && btn("Delete", () => remove(a))] : []),
               ];
             },
             true,
           )}
-        </>
+        </div>
       );
     }
     if (page === "Daily sales") {
@@ -2091,6 +2101,9 @@ export default function App() {
           : {},
       );
   }
+  if (station) return <CheckInStation logo={company.photo || lightLogo} name={company.name}
+    result={f.result} busy={busy} onScan={checkIn}
+    exit={()=>{ login(""); go("Overview"); }}/>;
   const groups = [
     [
       "Workspace",
@@ -2124,6 +2137,8 @@ export default function App() {
   ];
   return (
     <div className="academy">
+      <BackgroundScanner busy={busy} onScan={(code, notify, dedicated) =>
+        checkIn(code, dedicated && page === "Attendance" ? undefined : notify)}/>
       <aside>
         <Brand company={company} dark />
         {groups.map(([title, ...items]) => (
@@ -2159,6 +2174,10 @@ export default function App() {
         <div className="bar">
           <h1>{page === "Enrollment" ? (creating ? "Add member" : "Enroll member") : titles[page] || page}</h1>
 
+          {page === "Attendance" && btn("Scanner mode", ()=>{
+            enableScanAudio();
+            go("Attendance","station",{date:localDay()});
+          },true)}
           {page === "Overview" && (
             <>
               {btn("Add enquiry", () => edit("Enquiries"))}
