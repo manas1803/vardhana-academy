@@ -455,7 +455,7 @@
 .slot-face {--tone:#50667c;--wash:#f2f6fa;display:grid;gap:10px;height:100%;padding:18px;border-radius:14px;border-top:4px solid var(--tone);background:var(--wash);font-size:14px;break-inside:avoid}
 .slot-face[data-level=Light] {--tone:#00766a;--wash:#e7f8f4}
 .slot-face[data-level=Moderate] {--tone:#146ab2;--wash:#eaf4ff}
-.slot-face[data-level=Busy] {--tone:#a4540a;--wash:#fff3e3}
+.slot-face[data-level=Busy] {--tone:#be202e;--wash:#ffebee}
 .slot-face strong {font-size:18px}
 .slot-face b {font-size:24px}
 .slot-face small {float:right;color:var(--tone);font-weight:700;margin-top:7px}

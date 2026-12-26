@@ -1297,7 +1297,9 @@ export default function App() {
     const peak=Math.max(1,...slots.map(t=>t.assigned.size));
     return <>
       <h2>{weekday} &middot; {shortDate(day)}</h2>
-      <p>Colors compare scheduled headcounts across slots for this day. Repeat scans count as separate check-ins.</p>
+      <p>{slots.some(t=>t.assigned.size)
+        ? "Busy starts at "+(Math.floor(peak*0.66)+1)+" scheduled "+(peak===1?"member":"members")+" for this view (over 66% of the highest slot count)."
+        : "No members scheduled for this view."} Repeat scans count as separate check-ins.</p>
       {!!unknown && <p>{unknown} enrollments excluded because their weekdays are unknown.</p>}
       <PagedTable headers={["Time slot","Scheduled members","Members present","Check-ins","Instructors"]} rows={slots}
         cells={t=>[t.id,t.assigned.size,t.present.size,t.visits,[...t.coaches].join(", ")]}
