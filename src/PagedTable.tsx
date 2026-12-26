@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 function exportValue(node: ReactNode): string | number {
   if (typeof node === "number") return node;
   if (typeof node === "string") {
-    if (/^₹[\d,.]+$/.test(node)) return Number(node.slice(1).replace(/,/g,""));
+    if (/^₹-?[\d,.]+$/.test(node)) return Number(node.slice(1).replace(/,/g,""));
     return node;
   }
   if (Array.isArray(node)) return node.map(exportValue).join("");

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import ReportOverview from "./ReportOverview";
 import PagedTable from "./PagedTable";
 import "./sales-report.css";
 
@@ -9,6 +10,11 @@ type Props = {
   receipts: Row[];
   history: Row[];
   sales: Row[];
+  expenses: Row[];
+  members: Row[];
+  enquiries: Row[];
+  status: (r: Row)=>string;
+  due: (r: Row)=>number;
 };
 const day = 86400000;
 const offset = (date: string, days: number) =>
@@ -23,7 +29,32 @@ const colors = ["#087f77", "#3084ce", "#8657bb"];
 const sources = ["Course payments", "Imported balances paid", "Daily sales"];
 const sum = (values: number[]) => values.reduce((a,b) => a+b, 0);
 
-export default function SalesReport({today, academy, receipts, history, sales}: Props) {
+export type Collection = {date:string; paise:number; source:number; executive:string};
+export default function SalesReport(props: Props) {
+  const [forecast,showForecast] = useState(false);
+  const {today,academy,receipts,history,sales} = props;
+  const payments:Collection[] = [];
+  function add(record:Row, value:number, source:number) {
+    const paise = Math.round(Number(value)*100);
+    if(!record.date || record.date>today || !Number.isFinite(paise) || !paise) return;
+    payments.push({date:record.date,paise,source,executive:record.executive?.trim() || "Unassigned"});
+  }
+  for(const receipt of receipts) {
+    if(!receipt.cancel) for(const payment of receipt.payments || []) add(payment,payment.paid,0);
+  }
+  for(const payment of history) add(payment,payment.paid,1);
+  for(const sale of sales) add(sale,sale.total,2);
+  return <div className="sales-report report">
+    <nav className="class-views" aria-label="Sales report views">
+      <button aria-pressed={!forecast} onClick={()=>showForecast(false)}>Academy overview</button>
+      <button aria-pressed={forecast} onClick={()=>showForecast(true)}>Trends &amp; forecast</button>
+    </nav>
+    {forecast ? <Forecast today={today} academy={academy} payments={payments}/> :
+      <ReportOverview {...props} payments={payments}/>}
+  </div>;
+}
+
+function Forecast({today,academy,payments}:{today:string;academy:string;payments:Collection[]}) {
   const [days, setDays] = useState(30);
   const [selected, setEnd] = useState(today);
   const end = selected && selected <= today ? selected : today;
@@ -33,25 +64,19 @@ export default function SalesReport({today, academy, receipts, history, sales}: 
     id: offset(start,i*width), until: offset(start,(i+1)*width-1),
     amounts: [0,0,0], count: 0
   }));
-  function add(date: string, value: number, source: number) {
-    const paise = Math.round(Number(value)*100);
-    if (!date || date < start || date > end || !Number.isFinite(paise) || !paise) return;
+  for (const {date,paise,source} of payments) {
+    if (date < start || date > end) continue;
     const bucket = periods[Math.floor((Date.parse(date)-Date.parse(start))/day/width)];
-    if (!bucket) return;
+    if (!bucket) continue;
     bucket.amounts[source] += paise;
     bucket.count++;
   }
-  for (const receipt of receipts) {
-    if (!receipt.cancel) for (const payment of receipt.payments ?? []) add(payment.date,payment.paid,0);
-  }
-  for (const payment of history) add(payment.date,payment.paid,1);
-  for (const sale of sales) add(sale.date,sale.total,2);
   const totals = sources.map((_,i)=>sum(periods.map(p=>p.amounts[i])));
   const total = sum(totals);
   const count = sum(periods.map(p=>p.count));
   const peak = Math.max(1,...periods.map(p=>sum(p.amounts)));
   const projection = total * 30 / days;
-  return <div className="sales-report report">
+  return <div>
     <div className="sales-controls">
       <label>Lookback period
         <select value={days} onChange={e=>setDays(Number(e.target.value))}>

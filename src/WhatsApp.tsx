@@ -1,15 +1,18 @@
+import {Attachment} from "./TemplateImage";
 ﻿import { useEffect, useRef, useState } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {Details} from "./memberPdfs";
 
-const greeting = "Welcome to Vardhana Academy";
-export function openWelcome(phone: string) {
-  openChat(phone, greeting, true);
-}
-export function openChat(phone: string, text: string, web = false) {
+export function openChat(phone: string, text: string, web = false, image?:string) {
   if (!/^\+91\d{10}$/.test(phone)) return alert("Check the member’s contact number.");
+  if(image){
+    window.dispatchEvent(new CustomEvent("wa-image",{detail:{
+      src:image,phone,text,open:()=>openChat(phone,text,web)
+    }}));
+    return;
+  }
   const url = web
     ? "https://web.whatsapp.com/send?" + new URLSearchParams({ phone: phone.slice(1), text })
     : "https://wa.me/" + phone.slice(1) + "?text=" + encodeURIComponent(text);
@@ -26,8 +29,8 @@ function base64(file:File) {
   });
 }
 
-type Props=Details & {openRequested:boolean; gstin:string; code:string; phone:string; active:boolean};
-export default function WhatsApp({openRequested,gstin,code,company,member,receipt,instructor,phone,active}:Props) {
+type Props=Details & {greeting:string; openRequested:boolean; gstin:string; code:string; phone:string; active:boolean};
+export default function WhatsApp({greeting,openRequested,gstin,code,company,member,receipt,instructor,phone,active}:Props) {
   const canvas=useRef<HTMLCanvasElement>(null);
   const [info,note]=useState("");
   const [busy,setBusy]=useState(false);
@@ -77,7 +80,7 @@ export default function WhatsApp({openRequested,gstin,code,company,member,receip
       }
       if(native) await save(send);
       else note("Download both PDFs below and attach them as documents in WhatsApp.");
-      if(send)openWelcome(phone);
+      if(send)openChat(phone,greeting,true);
     }catch(e){note("Could not export the documents. "+String(e));}
     finally{setBusy(false);}
   }
@@ -100,6 +103,7 @@ export default function WhatsApp({openRequested,gstin,code,company,member,receip
       {docs.files.map((file,i)=><div key={file.name}>
         <a href={docs.urls[i]} download={file.name}>{file.name}</a>
       </div>)}
+      {phone && <Attachment src={company.waImages?.welcome}/>}
       {info && <p role="status">{info}</p>}
     </>}
   </div>;

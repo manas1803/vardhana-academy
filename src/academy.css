@@ -419,3 +419,35 @@
   .table-pan tr {break-inside:avoid}
 }
 .staff-card { display:flex; gap:20px; align-items:center; padding:16px; background:#eff9f7; border-radius:14px; margin-bottom:18px; }
+
+.class-views { display:flex; gap:4px; border-bottom:1px solid #dce7eb; margin-bottom:18px; }
+.academy .class-views button { margin:0; border-radius:8px 8px 0 0; background:transparent; color:#516879; border-bottom:3px solid transparent; }
+.academy .class-views button:is(:hover,[aria-pressed=true]) { color:#076e68; background:#e8f7f5; }
+.academy .class-views button[aria-pressed=true] { border-bottom-color:#087f77; }
+.class-filters { display:flex; gap:12px; align-items:end; flex-wrap:wrap; margin-bottom:12px; }
+.class-filters label { flex:1; min-width:180px; }
+.academy .class-filters button { margin:0 0 7px; }
+@media print {
+  .class-views button[aria-pressed=false], .class-filters button { display:none; }
+  .class-views button[aria-pressed=true] { display:block; }
+}
+.overview-day,.day-values,.desk-tabs,.desk-search {display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.overview-day {margin-bottom:18px;align-items:stretch}
+.overview-day>div {flex:1 1 320px;border:1px solid #dce8eb;border-radius:14px;padding:16px 20px;background:#f7fbfc}
+.overview-day>div+div {background:#edf9f6;color:#05665e}
+.day-values {margin-top:12px;gap:12px 24px;color:#50677b;font-size:13px}
+.day-values b {display:block;font-size:19px;color:#153b54;font-variant-numeric:tabular-nums}
+.desk-tabs {margin:12px 0 16px}
+.academy .desk-tabs button {font-size:13px;padding:9px 12px}
+.desk-tabs b {margin-left:6px}
+.academy .desk-tabs button[aria-pressed=true] {background:#007872;color:white}
+.academy .desk-search {margin:0;display:flex;gap:6px}
+.academy .desk-search input {width:185px}
+.academy .bar:has(.desk-search) {flex-wrap:wrap}
+.overview-day>div:first-child {container-type:inline-size}
+.overview-day>div:first-child .day-values {display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@container (max-width:400px) {
+  .overview-day>div:first-child .day-values {grid-template-columns:repeat(2,1fr)}
+}
+.academy .overview-day + .metrics {grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}
+.academy .overview-day + .metrics button {padding:14px;font-size:14px;margin:0}

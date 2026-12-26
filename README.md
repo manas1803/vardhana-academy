@@ -60,7 +60,8 @@ Build with npm run build, then run npm run preview -- --port 5188 --strictPort. 
 ## Admin tools
 
 - Academy settings groups instructor days, instructor timings, ratings and GST settings. Rate changes apply to future enrollments.
-- Sales ? Sales report shows payments received over 30, 60 or 90 days. The 30-day estimate uses the daily average including zero-payment days. Use Print / Save PDF for a copy.
+- Sales → Sales report is available to admins. Academy overview shows today's collections and payments out, outstanding fees, month-to-date and calendar-year collections, and enrollment and enquiry counts. The year selector controls annual charts and Excel reports. Click a month to compare collections, expenses (including salary payments) and net cash flow. Course counts use enrollment start dates. Collections use payment dates and the executive recorded with each payment. Older sales without attribution appear as Unassigned.
+- Trends & forecast shows payments received over 30, 60 or 90 days. The 30-day estimate uses the daily average including zero-payment days. Use Print / Save PDF for a copy.
 - Staff registration assigns a number starting at 100 with a designation suffix. Opening older desktop databases migrates numeric staff IDs and updates receipt and attendance links. Back up the closed database before upgrading.
 
 ## Entrance scanner
@@ -76,7 +77,7 @@ A successful scan displays the first name, expiry date and sessions left. Every 
 3. Add member opens the combined enrollment form. Save member and enroll records the profile, enquiry conversion and receipt together. To defer enrollment, select Save member only and enroll later. When setup is incomplete, Save member is available by default. Use Members → Enroll to enroll an existing member.
 4. Enrollment calculates the inclusive end date, GST and balance. For a partial payment, enter the agreed next payment date. Renewal defaults to the day after the existing end date if sessions remain.
 5. In Attendance, use a camera, keyboard scanner, or MID. Select a date first to backfill. The first registration QR stays valid across edits and renewals. Each check-in uses one session, including repeat visits on the same day. An admin can delete an individual check-in to restore its session.
-6. Instructor report shows current assignments and a separate attendance period. New visits keep their original instructor and slot after reassignment. Older visits without these fields use the receipt assignment available at upgrade or first edit.
+6. Classes & Attendance → Instructor report shows current assignments and a separate attendance period. New visits keep their original instructor and slot after reassignment. Older visits without these fields use the receipt assignment available at upgrade or first edit.
 
 The smoke test uses an isolated browser profile and a simulated camera fed the receipt QR image. It does not test physical devices or send WhatsApp messages.
 
@@ -84,7 +85,7 @@ The smoke test uses an isolated browser profile and a simulated camera fed the r
 
 Use **Staff registration → Staff QR** to share a staff card. The same USB scanner, camera and attendance form accept both member and staff cards. Staff visits appear under **Staff attendance** and do not consume member sessions. Administrators can delete mistaken visits.
 
-**Slot overview** lists slots by scheduled headcount for the selected date, with optional instructor filtering. Attendance counts follow the slot recorded with each visit. Multiple check-ins by the same person in one slot count as one member present. Enrollment timing options show distinct assigned members with remaining sessions whose schedules overlap the selected days.
+**Classes & Attendance → Slot overview** lists slots by scheduled headcount for the selected date, with optional instructor filtering. Choose **View report** beside a slot to open the instructor report for that slot and date. Both views share the instructor filter. Attendance counts follow the slot recorded with each visit. Multiple check-ins by the same person in one slot count as one member present. Enrollment timing options show distinct assigned members with remaining sessions whose schedules overlap the selected days.
 
 **Export Excel** downloads all matching rows across pages, excluding buttons and photos. The Windows app writes workbooks to Downloads. Treat these files as private academy records.
 

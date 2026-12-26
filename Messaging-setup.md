@@ -22,7 +22,7 @@ Opening a draft does not confirm delivery. Keep documents private and check the 
 
 ## Automatic WhatsApp delivery
 
-The Windows app uses the Meta WhatsApp Cloud API. Sign in as admin and open **Academy settings → WhatsApp settings**. Select automatic mode. Enter the business phone number ID, access token, Graph API version, language code and four approved template names. The language and ordered parameters must match the approved templates. Use a dedicated token and keep it out of source control and chat. The app encrypts it for the current Windows account.
+The Windows app uses the Meta WhatsApp Cloud API. Sign in as admin and open **Academy settings → WhatsApp settings**. Switch **Automatic WhatsApp messages** on. Use **Check sender** to compare the number returned by Meta with the academy number before saving. This lookup does not send a message or verify template approval. Other vendors may require a separate integration. Enter the business phone number ID, access token, Graph API version, language code and four approved template names. The language and ordered parameters must match the approved templates. Use a dedicated token and keep it out of source control and chat. The app encrypts it for the current Windows account.
 
 | Default template | Header | Body parameters in order | Trigger |
 |---|---|---|---|
@@ -41,3 +41,9 @@ Example template bodies for approval
 Confirm permission to contact recipients before enabling. Test in an isolated workspace with a permitted number first. Saving automatic mode enables live delivery for all new qualifying records with valid Indian numbers. Provider charges may apply. Existing records are not messaged retroactively. Staff QR codes use the permanent numeric part of the ID even if the designation changes. Each member milestone is unique per receipt. Backdated attendance also counts. An alert that no longer matches the balance is skipped before dispatch. Deleting attendance cannot recall an already sent message.
 
 Keep the app open with internet access. **WhatsApp settings** shows the latest 200 queue entries. Accepted means Meta acknowledged the request. Check provider delivery before retrying an unknown outcome. Returning to manual mode skips queued and retrying messages. Member enrollment PDF sharing stays manual in both modes.
+
+## WhatsApp templates
+
+Admins can open **Academy settings ? WhatsApp templates** to edit WhatsApp Web drafts. Choose a message, insert fields with the buttons, check the sample and save. Restore default needs a save as well. Registration, staff, enquiry and session drafts use these settings across the app. Automatic delivery uses the separate Meta template names.
+
+Search the recipient list to open one draft at a time. Check the recipient and message before sending. No batch or scheduled messages are sent by the editor. Birthdays and wedding anniversaries use optional member dates. Expiry groups use the latest non-cancelled membership with sessions left. Choose absent members and upgrade candidates manually. For attachments, use the receipt or staff QR screen.

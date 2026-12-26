@@ -1,0 +1,29 @@
+.wa-config { max-width: 920px; display: grid; gap: 16px; }
+.wa-config p, .wa-check span { color: #486378; margin: 0; line-height: 1.5; font-size: 14px; }
+.wa-config h3 { margin: 6px 0 -10px; }
+.wa-heading, .wa-check { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.wa-heading { justify-content: space-between; background: #edf8f7; border-radius: 14px; padding: 18px; }
+.wa-heading button[role=switch] { border-radius: 24px; min-width: 86px; background: #536779; color: white; }
+.wa-heading button[role=switch]::after { content: ""; display:inline-block; width:14px; height:14px; background:white; border-radius:50%; margin-left:10px; vertical-align:middle; }
+.wa-heading button[aria-checked=true] { background:#00776f; }
+.wa-heading button[aria-checked=false] { direction: rtl; }
+.wa-heading button[aria-checked=false]::after { margin:0 10px 0 0; }
+.wa-config .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:16px; }
+.wa-config details .fields { margin-top:12px; }
+.wa-config .main { justify-self:start; }
+.wa-config p[role=status] { padding:12px; background:#eff5fa; border-radius:8px; }
+.wa-tags {display:flex; gap:6px; flex-wrap:wrap; margin-top:10px}
+.wa-tags button {font-size:13px; padding:5px 9px}
+.wa-preview {background:#e8f5f1; padding:18px; border-radius:14px; min-width:0}
+.wa-preview p {white-space:pre-wrap; overflow-wrap:anywhere; background:white; padding:14px; border-radius:0 12px 12px 12px; margin-top:14px}
+.wa-config textarea {width:100%; resize:vertical; font:inherit; line-height:1.5}
+.wa-config {grid-template-columns:minmax(0,1fr)}
+.wa-config .wa-preview img {width:100%;max-height:210px;object-fit:contain;margin-top:12px}
+.wa-attachment {display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin:14px 0}
+.wa-attachment img {width:150px;max-height:170px;object-fit:contain}
+.wa-attachment>div {flex:1 1 200px}
+.wa-attachment a {display:inline-block;margin:8px;color:#006b64}
+.wa-dialog {border:none;border-radius:16px;padding:24px;color:#163552;width:min(540px,85vw);overflow-wrap:anywhere}
+.wa-dialog::backdrop {background:#102e43aa}
+.wa-dialog button {margin:4px}
+.wa-dialog .wa-attachment button {background:#007872;color:white}

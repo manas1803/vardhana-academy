@@ -118,6 +118,37 @@ pub async fn messaging(
         .map_err(err)?;
     cfg["wa"] = json!(cfg["wa"] == true && enabled.iter().any(|k| k == "WhatsApp"));
     match action.as_str() {
+        "check_sender" => {
+            let mut input = params;
+            input["wa"] = json!(true);
+            if s(&input, "token").is_empty() {
+                if input["number"] != cfg["number"] {
+                    return Err("Enter the access token for this phone number ID.".into());
+                }
+                input["token"] = cfg["token"].clone();
+            }
+            validate(&input)?;
+            let url = format!(
+                "https://graph.facebook.com/{}/{}?fields=display_phone_number",
+                s(&input, "version"),
+                s(&input, "number")
+            );
+            let response = Client::new()
+                .get(url)
+                .bearer_auth(s(&input, "token"))
+                .timeout(Duration::from_secs(15))
+                .send()
+                .await
+                .map_err(|_| "Could not reach Meta. Check your internet connection.")?;
+            if !response.status().is_success() {
+                return Err("Meta could not confirm the sender. Check the ID, token, API version and account permissions.".into());
+            }
+            let body: Value = response.json().await.map_err(|_| "Invalid Meta response.")?;
+            if s(&body, "display_phone_number").is_empty() {
+                return Err("Meta did not return a WhatsApp number.".into());
+            }
+            return Ok(body["display_phone_number"].clone());
+        }
         "save" => {
             let mut next = params;
             if s(&next, "token").is_empty() {

@@ -1,3 +1,4 @@
+import {Attachment,ImageDraft} from "./TemplateImage";
 import { ScanLine, Search, Check } from "lucide-react";
 import CheckInStation, { enableScanAudio, scanTone, ScanFeedback, type ScanResult } from "./CheckInStation";
 import PagedTable from "./PagedTable";
@@ -10,7 +11,8 @@ import BackgroundScanner from "./BackgroundScanner";
 import Messaging from "./Messaging";
 import {readDays} from "./ScheduleForm";
 import {QRCodeCanvas} from "qrcode.react";
-import WhatsApp, { openWelcome, openChat } from "./WhatsApp";
+import TemplatesEditor, {message as waMessage} from "./TemplatesEditor";
+import WhatsApp, { openChat } from "./WhatsApp";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { get, update } from "idb-keyval";
@@ -290,12 +292,12 @@ export default function App() {
     F({ ...record });
     Q("");
     A(
-      ["Daily sales", "Attendance", "Staff attendance", "Instructor report"].includes(p)
+      ["Daily sales", "Attendance", "Staff attendance", "Classes & Attendance"].includes(p)
         ? today
         : "",
     );
     B(
-      ["Daily sales", "Attendance", "Staff attendance", "Instructor report"].includes(p)
+      ["Daily sales", "Attendance", "Staff attendance", "Classes & Attendance"].includes(p)
         ? today
         : "",
     );
@@ -644,6 +646,7 @@ export default function App() {
         rows("Ratings").map((r) => r.name),
       ),
       field("follow", "Next follow-up", "date", true),
+      field("appointment","Appointment","datetime-local",true),
       field("comment", "Comment", "area", true),
       f.id && field("note", "Add follow-up note", "area", true),
       f.history?.length > 0 && (
@@ -690,6 +693,10 @@ export default function App() {
       name,
       field("gender", "Gender", ["Female", "Male", "Other"]),
       address,
+      field("callback","Member follow-up","date",true),
+      field("callbackNote","Follow-up reason","text",true),
+      field("dob","Birthday","date",true,{max:today}),
+      field("anniversary","Wedding anniversary","date",true,{max:today}),
       photo,
     ],
     Ratings: [name],
@@ -729,7 +736,7 @@ export default function App() {
   // Keep staff cards stable across role changes, which only change the ID suffix.
   const staffCode = (record: Row) => "VA-ST-" + record.id.match(/^ST(\d+)/)?.[1];
   function thankEnquirer(record: Row) {
-    openChat(record.phone, "Hello "+record.name+", thank you for enquiring with Vardhana Swimming Academy. Please reply here with any questions about our swimming classes.", true);
+    openChat(record.phone,waMessage(company,"enquiry",record),true,company.waImages?.["enquiry"]);
   }
   function save() {
     if (page === "Company" && !admin) return;
@@ -851,7 +858,7 @@ export default function App() {
     course = find("Courses", f.course),
     member = creating ? {
       id: String(data.mid), name: f.name, phone: f.phone, date: today,
-      address: f.address, gender: f.gender,
+      address: f.address, gender: f.gender, dob:f.dob, anniversary:f.anniversary, callback:f.callback, callbackNote:f.callbackNote,
       photo: f.photo, enquiry: f.enquiry,
     } : find("Members", f.mid);
   function memberChanges(): Record<string, Row[]> {
@@ -1096,7 +1103,7 @@ export default function App() {
     return (
       <>
         {!r.cancel &&
-          <WhatsApp openRequested={!!f.whatsapp} code={qr(r)} key={r.id} member={m} receipt={r} gstin={r.gstin || gstin} company={company} instructor={instructor(r)} phone={permittedPhone(m)} active={channels.wa}/>}
+          <WhatsApp greeting={waMessage(company,"welcome",m)} openRequested={!!f.whatsapp} code={qr(r)} key={r.id} member={m} receipt={r} gstin={r.gstin || gstin} company={company} instructor={instructor(r)} phone={permittedPhone(m)} active={channels.wa}/>}
         <div className="paper">
           <img src={company.photo || lightLogo} alt="" />
           <h2>{company.name}</h2>
@@ -1246,59 +1253,83 @@ export default function App() {
       r.start, r.end, <span className="receipt-state" data-state={state}>{state}</span>,
       remaining(r), r.sessions, r.reason];
   }
+  function slotOverview() {
+    const day = f.day || today;
+    const weekday = new Date(day+"T12:00:00").toLocaleDateString("en-US",{weekday:"long"});
+    const groups = new Map<string,{id:string; assigned:Set<string>; present:Set<string>; visits:number; coaches:Set<string>}>();
+    function group(slot: string) {
+      const id = slot || "Unrecorded";
+      if (!groups.has(id)) groups.set(id,{id,assigned:new Set(),present:new Set(),visits:0,coaches:new Set()});
+      return groups.get(id)!;
+    }
+    rows("Timings").forEach(t=>group(t.name));
+    const used = new Map<string,number>();
+    for(const a of validVisits) {
+      if(a.date<day) {
+        used.set(a.receipt,(used.get(a.receipt)||0)+1);
+        continue;
+      }
+      if(a.date!==day) continue;
+      const r=receiptIndex.get(a.receipt);
+      if(filter && (a.teacher || r?.teacher)!==filter) continue;
+      const bucket=group(a.slot || r?.slot);
+      bucket.present.add(a.mid);
+      bucket.visits++;
+    }
+    let unknown = 0;
+    for(const r of receipts) {
+      if (inactiveIds.has(r.mid) || day<r.start || day>r.end || (used.get(r.id)||0)>=r.sessions ||
+        (filter && r.teacher!==filter)) continue;
+      const days = readDays(r.days || "");
+      if (!days.length) unknown++;
+      if (!days.includes(weekday)) continue;
+      const bucket = group(r.slot);
+      bucket.assigned.add(r.mid);
+      if(instructor(r)) bucket.coaches.add(instructor(r));
+    }
+    const slots = [...groups.values()].sort((a,b)=>a.assigned.size-b.assigned.size || a.id.localeCompare(b.id));
+    return <>
+      <h2>{weekday} · {shortDate(day)}</h2>
+      <p>Fewest scheduled members first. Scheduled counts distinct members with sessions available at the start of the day, using current assignments. Attendance uses the slot recorded at check-in. Repeat visits count once under Members present.</p>
+      {!!unknown && <p>{unknown} enrollments excluded from scheduled counts because their weekdays are unknown.</p>}
+      {grid("Time slot|Scheduled members|Members present|Check-ins|Instructors|Actions",slots,
+        t=>[t.id,t.assigned.size,t.present.size,t.visits,[...t.coaches].join(", ") || "—",
+          t.id!=="Unrecorded" && btn("View report",()=>{
+            F({report:true,day,slot:t.id});
+            A(day); B(day); Q("");
+          })],true)}
+    </>;
+  }
   function instructorReport() {
     const roster = receipts.filter(
       (r) =>
         (!f.state || status(r) === f.state) &&
         (!filter || filter === r.teacher) &&
         (!f.slot || r.slot === f.slot) &&
-        matchesSearch(label(person(r)), r.name, r.id),
+        (!q || matchesSearch(label(person(r)), r.name, r.id)),
     );
     const checked = validVisits.filter((a) => {
       if (!within(a.date)) return false;
-      const r = find("Receipts", a.receipt);
-      if (!r) return !f.state && !f.slot && (!filter || filter === a.teacher) &&
+      const r = receiptIndex.get(a.receipt);
+      if (!r) return !f.state && (!f.slot || f.slot === a.slot) && (!filter || filter === a.teacher) &&
         matchesSearch(a.name, a.mid, a.sourceCourse, q && find("Members", a.mid)?.phone);
       return (
-        within(a.date) &&
         (!filter || filter === (a.teacher || r.teacher)) &&
         (!f.slot || f.slot === (a.slot || r.slot)) &&
         (!f.state || status(r) === f.state) &&
-        matchesSearch(label(person(r)), r.name, r.id)
+        (!q || matchesSearch(label(person(r)), r.name, r.id))
       );
     });
     const timings = Array.from(
       new Set([
         ...rows("Timings").map((r) => r.name),
-        ...receipts.map((r) => r.slot),
+        ...receipts.map((r) => r.slot).filter(Boolean),
         ...validVisits.map((a) => a.slot).filter(Boolean),
       ]),
     );
-    const stats = timings
-      .map((name) => ({
-        name,
-        count: roster.filter((r) => r.slot === name && status(r) === "Active")
-          .length,
-        visits: checked.filter(
-          (a) => (a.slot || find("Receipts", a.receipt)?.slot) === name,
-        ).length,
-      }))
-      .filter((s) => s.count || s.visits)
-      .sort((a, b) => b.count - a.count || b.visits - a.visits);
     return (
       <>
         <div className="fields">
-          <label>
-            Instructor
-            <select value={filter} onChange={(e) => H(e.target.value)}>
-              <option value="">All instructors</option>
-              {staff.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </label>
           {field("slot", "Time slot", timings, true)}
           {field(
             "state",
@@ -1308,21 +1339,14 @@ export default function App() {
           )}
         </div>
         {search}
-        {btn("Reset filters", () => navigate(page))}
-        {btn("Print report", () => window.print())}
         <h2>Attendance period</h2>
         {range}
         <p>
           {new Set(roster.map((r) => r.mid)).size} students · {roster.length}{" "}
           enrollments · {checked.length} check-ins in period
         </p>
-        {grid(
-          "Time slot|Active enrollments now|Check-ins in period",
-          stats,
-          (s) => [s.name, s.count, s.visits],
-          true,
-        )}
         <h2>Assigned students</h2>
+        <p>Assignments are current. The date range applies to check-ins only.</p>
         <div className="receipt-list assigned-students">
           {grid(
             enrollmentHeaders + (admin ? "|Actions" : ""),
@@ -1343,7 +1367,7 @@ export default function App() {
           "Date|MID|Student|Instructor|Time slot",
           checked,
           (a) => {
-            const r = find("Receipts", a.receipt)!;
+            const r = receiptIndex.get(a.receipt);
             return [
               a.date,
               a.mid,
@@ -1358,6 +1382,30 @@ export default function App() {
     );
   }
   function screen(): ReactNode {
+    if (page === "Classes & Attendance") {
+      const report = !!f.report;
+      return <div className="report">
+        <nav className="class-views" aria-label="Class views">
+          <button aria-pressed={!report} onClick={()=>patch({report:false})}>Slot overview</button>
+          <button aria-pressed={report} onClick={()=>patch({report:true})}>Instructor report</button>
+        </nav>
+        <div className="class-filters">
+          <label>Instructor<select value={filter} onChange={e=>H(e.target.value)}>
+            <option value="">All instructors</option>
+            {staff.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+          </select></label>
+          {!report && <label>Planning date<input type="date" value={f.day || today}
+            onChange={e=>patch({day:e.target.value})}/></label>}
+          {btn("Reset filters",()=>go(page,"",{report}))}
+          {btn("Print report",()=>window.print())}
+        </div>
+        {report ? instructorReport() : slotOverview()}
+      </div>;
+    }
+    if (page === "WhatsApp templates" && admin) return <TemplatesEditor
+      company={company} members={enabledMembers} receipts={receipts} staff={rows("Staff")} enquiries={enquiries}
+      today={today} shift={shift} due={due} remaining={remaining} phone={permittedPhone} busy={busy}
+      save={(waTemplates,waImages,done)=>commit({Company:put("Company",{...company,waTemplates,waImages})},done)}/>;
     if (page === "WhatsApp settings" && admin) return <Messaging onMode={setChannels}/>;
     if (page === "Staff attendance") {
       const entries = rows("StaffAttendance").filter(a=>within(a.date) && matchesSearch(a.staffId,a.name,a.role));
@@ -1369,53 +1417,6 @@ export default function App() {
           a=>[a.staffId,a.name,a.role,a.date,a.inTime,...(admin?[btn("Delete",()=>{
             if(confirm("Remove this staff check-in?")) commit({StaffAttendance:rows("StaffAttendance").filter(x=>x.id!==a.id)},()=>{});
           })]:[])],true)}
-      </>;
-    }
-    if (page === "Slot overview") {
-      const day = f.day || today;
-      const weekday = new Date(day+"T12:00:00").toLocaleDateString("en-US",{weekday:"long"});
-      const groups = new Map<string,{id:string; assigned:Set<string>; present:Set<string>; visits:number; coaches:Set<string>}>();
-      function group(slot: string) {
-        const id = slot || "Unrecorded";
-        if (!groups.has(id)) groups.set(id,{id,assigned:new Set(),present:new Set(),visits:0,coaches:new Set()});
-        return groups.get(id)!;
-      }
-      rows("Timings").forEach(t=>group(t.name));
-      const period = validVisits.filter(a=>a.date===day);
-      const used = new Map<string,number>();
-      for(const a of validVisits) if(a.date<day) used.set(a.receipt,(used.get(a.receipt)||0)+1);
-      let unknown = 0;
-      for(const r of receipts) {
-        if (inactiveIds.has(r.mid) || day<r.start || day>r.end || (used.get(r.id)||0)>=r.sessions ||
-          (filter && r.teacher!==filter)) continue;
-        const days = readDays(r.days || "");
-        if (!days.length) unknown++;
-        if (!days.includes(weekday)) continue;
-        const bucket = group(r.slot);
-        bucket.assigned.add(r.mid);
-        if(instructor(r)) bucket.coaches.add(instructor(r));
-      }
-      for(const a of period) {
-        const r=receiptIndex.get(a.receipt);
-        if(filter && (a.teacher || r?.teacher)!==filter) continue;
-        const bucket=group(a.slot || r?.slot);
-        bucket.present.add(a.mid);
-        bucket.visits++;
-      }
-      const slots = [...groups.values()].sort((a,b)=>a.assigned.size-b.assigned.size || a.id.localeCompare(b.id));
-      return <>
-        <div className="fields">
-          <label>Planning date<input type="date" value={day} onChange={e=>patch({day:e.target.value})}/></label>
-          <label>Instructor<select value={filter} onChange={e=>H(e.target.value)}>
-            <option value="">All instructors</option>
-            {staff.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
-          </select></label>
-        </div>
-        <h2>{weekday} · {shortDate(day)}</h2>
-        <p>Fewest scheduled members first. Scheduled counts distinct members with sessions available at the start of the day, using current assignments. Attendance uses the slot recorded at check-in. Repeat visits count once under Members present.</p>
-        {!!unknown && <p>{unknown} enrollments excluded from scheduled counts because their weekdays are unknown.</p>}
-        {grid("Time slot|Scheduled members|Members present|Check-ins|Instructors",slots,
-          t=>[t.id,t.assigned.size,t.present.size,t.visits,[...t.coaches].join(", ") || "—"],true)}
       </>;
     }
     if (page === "Expenses" && admin)
@@ -1433,7 +1434,8 @@ export default function App() {
         }}/>;
     if (page === "Sales report" && admin)
       return <SalesReport today={today} academy={company.name} receipts={receipts}
-        history={rows("BalanceHistory")} sales={rows("Sales")} />;
+        history={rows("BalanceHistory")} sales={rows("Sales")} expenses={rows("Expenses")}
+        members={members} enquiries={enquiries} status={status} due={due} />;
     if (page === "Salary rates" && admin)
       return form(<>
         {field("otRate","Rate per OT unit (₹)","number",false,{max:10000000})}
@@ -1451,16 +1453,90 @@ export default function App() {
       </>, "Save GST rate", () => {
         commit({ Company: put("Company", { ...company, inclusiveGst:true, gst: Number(f.gst) }) }, () => go("Overview"));
       });
-    if (page === "Overview")
+    if (page === "Overview") {
+      const customers = new Set(pending.map(r=>r.mid)).size;
+      const week = shift(today,-6);
+      const latest = new Map<string,string>();
+      for (const a of validVisits) {
+        if (a.date <= today && a.date > (latest.get(a.mid)||"")) latest.set(a.mid,a.date);
+      }
+      const established = new Set(active.filter(r=>r.start < week).map(r=>r.mid));
+      const absent = enabledMembers.filter(m=>established.has(m.id) && (latest.get(m.id)||"") < week);
+      const occasion = (date?:string)=>date?.slice(5)===today.slice(5);
+      const celebrations = enabledMembers.filter(m=>occasion(m.dob)||occasion(m.anniversary));
+      const birthdays = admin ? rows("Staff").filter(m=>occasion(m.dob)) : [];
+      const appointments = enquiries.filter(e=>e.appointment?.slice(0,10)===today)
+        .sort((a,b)=>a.appointment.localeCompare(b.appointment));
+      const callbacks = enabledMembers.filter(m=>m.callback && m.callback<=today);
+      const newMembers = enabledMembers.filter(m=>m.date>=week && m.date<=today);
+      const done = enquiries.flatMap(e=>(e.history||[]).filter((h:Row)=>h.date===today)
+        .map((h:Row)=>({name:e.name,phone:e.phone,...h})));
+      const ending = renew.filter(r=>r.end===today);
+      const received = new Map<string,number>();
+      let admissions=0, renewals=0, balances=0;
+      const first = new Map<string,number>();
+      for(const r of receipts) first.set(r.mid,Math.min(first.get(r.mid)??Infinity,Number(r.id)));
+      function collect(payment:Row,amount:number){
+        if(payment.date!==today || !Number.isFinite(Number(amount)) || !Number(amount)) return;
+        const method=payment.mode || payment.method || "Unspecified";
+        received.set(method,(received.get(method)||0)+Math.round(amount*100));
+      }
+      for(const r of receipts){
+        if(r.payments[0]?.date===today) {
+          if(first.get(r.mid)===Number(r.id)) admissions++;
+          else renewals++;
+        }
+        r.payments.forEach((payment:Row,i:number)=>{
+          if(i && payment.date===today && +payment.paid>0) balances++;
+          if(admin) collect(payment,payment.paid);
+        });
+      }
+      for(const payment of rows("BalanceHistory")){
+        if(payment.date===today && +payment.paid>0) balances++;
+        if(admin) collect(payment,payment.paid);
+      }
+      if(admin) for(const sale of rows("Sales")) collect(sale,sale.total);
+      const contact = (m:Row,key:string)=>permittedPhone(m) && btn("WhatsApp",()=>
+        openChat(m.phone,waMessage(company,key,m),true,company.waImages?.[key]));
+      const tasks:[string,Row[],string,(r:Row)=>ReactNode[]][]=[
+        ["Absent 7 days",absent,"MID|Member|Phone|Last check-in|Actions",m=>[
+          m.id,m.name,m.phone,latest.get(m.id)||"No check-in",contact(m,"absent")]],
+        ["Ending today",ending,"MID|Member|Phone|Course|Remaining|Actions",r=>[
+          r.mid,person(r).name,person(r).phone,r.name,remaining(r),btn("Renew",()=>enroll(r.mid,courses.find(c=>c.id===r.course)?.id,r))]],
+        ["Appointments",appointments,"Time|Name|Phone|Comment|Actions",e=>[
+          e.appointment.slice(11,16),e.name,e.phone,e.comment,btn("Review",()=>edit("Enquiries",e))]],
+        ["Member occasions",celebrations,"MID|Member|Phone|Occasion|Actions",m=>[
+          m.id,m.name,m.phone,[occasion(m.dob)&&"Birthday",occasion(m.anniversary)&&"Anniversary"].filter(Boolean).join(", "),
+          <>{occasion(m.dob)&&contact(m,"birthday")}{occasion(m.anniversary)&&contact(m,"anniversary")}</>]],
+        ["New members (7 days)",newMembers,"MID|Member|Phone|Joined|Actions",m=>[
+          m.id,m.name,m.phone,m.date,btn("Review",()=>edit("Members",m))]],
+        ["Member follow-ups",callbacks,"MID|Member|Phone|Due|Reason|Actions",m=>[
+          m.id,m.name,m.phone,m.callback,m.callbackNote,btn("Review",()=>edit("Members",m))]],
+        ["Follow-ups logged",done,"Enquiry|Phone|Logged by|Note",h=>[h.name,h.phone,h.by,h.text]],
+      ];
+      if(admin)tasks.push(["Staff birthdays",birthdays,"ID|Name|Phone|Designation",m=>[m.id,m.name,m.phone,m.role]]);
+      const [task,list,headers,cells]=tasks.find(([name])=>name===f.desk) || tasks.find(([,rs])=>rs.length) || tasks[0];
       return (
         <>
+          <div className="overview-day">
+            <div><strong>Today at the academy</strong>
+              <div className="day-values">{[
+                ["Enquiries",enquiries.filter(e=>e.date===today).length],["Admissions",admissions],
+                ["Renewals",renewals],["Balance payments",balances]
+              ].map(([title,value])=><span key={title}><b>{value}</b>{title}</span>)}</div>
+            </div>
+            {admin && <div><strong>Collected today &nbsp; {money([...received.values()].reduce((a,b)=>a+b,0)/100)}</strong>
+              <div className="day-values">{received.size ? [...received].map(([method,value])=>
+                <span key={method}><b>{money(value/100)}</b>{method}</span>):"No payments recorded"}</div>
+            </div>}
+          </div>
           <div className="metrics">
             {[
               ["Members", members.length, "Members"],
               [
                 "Active members with receipts",
                 new Set(active.map((r) => r.mid)).size,
-                "Instructor report",
+                "Classes & Attendance",
               ],
               [
                 "Attendance today",
@@ -1471,8 +1547,8 @@ export default function App() {
               ["Renewal follow-ups", renew.length, "Receipts"],
               [
                 "Balance · " +
-                  new Set(pending.map((r) => r.mid)).size +
-                  " customers",
+                  customers +
+                  (customers===1?" customer":" customers"),
                 money(
                   sum(
                     pending.map((r) => ({ v: due(r) })),
@@ -1488,7 +1564,7 @@ export default function App() {
                   navigate(String(p));
                   if (p === "Enquiries") F({ stage: "Due" });
                   if (p === "Receipts") patch({ renewals: true });
-                  if (p === "Instructor report") patch({ state: "Active" });
+                  if (p === "Classes & Attendance") F({ report: true, state: "Active" });
                 }}
               >
                 {t}
@@ -1502,6 +1578,12 @@ export default function App() {
               under Staff registration.
             </p>
           )}
+          <h2>Daily reminders</h2>
+          <div className="desk-tabs">{tasks.map(([name,rs])=>
+            <button key={name} aria-pressed={task===name} onClick={()=>patch({desk:name})}>
+              {name} <b>{rs.length}</b>
+            </button>)}</div>
+          {list.length ? grid(headers,list,cells,true) : <p>No matching records for {task.toLowerCase()}.</p>}
           <h2>Outstanding payments</h2>
           {grid("MID|Member|Phone|Receipt|Outstanding|Next payment|", pending, (r) => [
             r.mid, person(r).name, person(r).phone,
@@ -1535,6 +1617,7 @@ export default function App() {
           ])}
         </>
       );
+    }
     if (page==="Members" && mode==="delete" && member && admin) {
       const count=(table:string)=>rows(table).filter(r=>r.mid===member.id).length;
       const linked=rows("Receipts").filter(r=>r.mid===member.id);
@@ -1641,8 +1724,9 @@ export default function App() {
                 await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);
                 patch({cardNote:"QR copied. Paste it in WhatsApp with Ctrl+V."});
               } catch { patch({cardNote:"Download the QR and attach the image in WhatsApp."}); }
-              openChat(card.phone,"Welcome to Vardhana Swimming Academy, "+card.name+". Your staff ID is "+card.id+". Scan your staff QR to mark attendance.",true);
+              openChat(card.phone,waMessage(company,"staff",card),true);
             })}
+            <Attachment src={company.waImages?.staff}/>
             {f.cardNote && <p role="status">{f.cardNote}</p>}
             {btn("Close card",()=>F({}))}</div>
           </div>}
@@ -1711,7 +1795,7 @@ export default function App() {
                     {permittedPhone(r) && btn("WhatsApp Web", () => {
                       const enrollment = summaries.get(r.id)?.course;
                       if (enrollment) show(enrollment, true);
-                      else openWelcome(r.phone);
+                      else openChat(r.phone,waMessage(company,"welcome",r),true,company.waImages?.["welcome"]);
                     })}
                     {summaries.has(r.id) &&
                       btn("Smart card", () =>
@@ -1854,7 +1938,7 @@ export default function App() {
                   return commit(memberChanges(), () => {
                     go("Members");
                     Q(String(data.mid));
-                    if (whatsapp) openWelcome(f.phone);
+                    if (whatsapp) openChat(f.phone,waMessage(company,"welcome",f),true,company.waImages?.["welcome"]);
                   }, { mid: data.mid + 1 });
                 }
               }
@@ -2030,9 +2114,8 @@ export default function App() {
                 r?.id || "Unlinked",
                 ...(!channels.wa ? [r && a.milestone && remaining(r)===a.sessionsLeft &&
                   permittedPhone(person(r)) && btn(a.sessionsLeft ? "Low sessions" : "Completed",()=>
-                    openChat(person(r).phone,"Hello "+person(r).name+", "+(a.sessionsLeft
-                      ? "you have "+a.sessionsLeft+" sessions remaining for "+r.name
-                      : "you have completed all sessions for "+r.name)+" at Vardhana Swimming Academy.",true))] : []),
+                    openChat(person(r).phone,waMessage(company,a.sessionsLeft?"low":"finished",
+                      {...person(r),course:r.name,remaining:a.sessionsLeft}),true,company.waImages?.[a.sessionsLeft?"low":"finished"]))] : []),
                 ...(admin ? [!a.sourceCourse && btn("Delete", () => remove(a))] : []),
               ];
             },
@@ -2085,6 +2168,7 @@ export default function App() {
               commit(
                 {
                   Sales: put("Sales", {
+                    executive: user!.name,
                     name: f.name,
                     phone: f.phone,
                     date: today,
@@ -2134,8 +2218,6 @@ export default function App() {
             teacher: f.teacher,
           }),
       );
-    if (page === "Instructor report")
-      return <div className="report">{instructorReport()}</div>;
 
     const list: Row[] = (
       page === "Cancelled receipts"
@@ -2236,8 +2318,7 @@ export default function App() {
       "Members",
       "Attendance",
       "Staff attendance",
-      "Slot overview",
-      "Instructor report",
+      "Classes & Attendance",
     ],
     [
       "Payments",
@@ -2257,12 +2338,13 @@ export default function App() {
             "Users",
             "Password",
           ],
-          ["Academy settings", "Days", "Timings", "Ratings", "GST settings", "Salary rates", "WhatsApp settings"],
+          ["Academy settings", "Days", "Timings", "Ratings", "GST settings", "Salary rates", "WhatsApp settings", "WhatsApp templates"],
         ]
       : []),
   ];
   return (
     <div className="academy">
+      <ImageDraft/>
       <BackgroundScanner busy={busy} onScan={(code, notify, dedicated) =>
         checkIn(code, dedicated && page === "Attendance" ? undefined : notify)}/>
       <aside>
@@ -2306,6 +2388,11 @@ export default function App() {
           },true)}
           {page === "Overview" && (
             <>
+              <form className="desk-search" onSubmit={e=>{
+                e.preventDefault();
+                const term=String(new FormData(e.currentTarget).get("term")||"").trim();
+                navigate("Members"); Q(term);
+              }}><input name="term" aria-label="Find member" placeholder="Name, MID or phone"/><button>Find member</button></form>
               {btn("Add enquiry", () => edit("Enquiries"))}
               {btn("Add member", () => edit("Members"), true)}
             </>

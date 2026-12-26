@@ -36,6 +36,19 @@ const { chromium } = require("playwright-core");
     await fill("Password", "testdemo");
     await fill("Confirm", "testdemo");
     await click("Create administrator");
+    await click("WhatsApp templates");
+    const template = p.getByLabel("Message template");
+    await template.selectOption("follow");
+    await p.locator(".wa-config textarea").fill("Hi {unknown}");
+    if(await p.getByText("Save template",{exact:true}).isEnabled()) throw Error("Invalid field accepted");
+    await p.locator(".wa-config textarea").fill("Welcome {name}!");
+    await p.getByText("Welcome Ananya!",{exact:true}).waitFor();
+    await click("Save template");
+    await p.getByText("Template saved.").waitFor();
+    await click("Overview");
+    await click("WhatsApp templates");
+    await template.selectOption("follow");
+    await p.getByText("Welcome Ananya!",{exact:true}).waitFor();
     const checkGSTIN = async () => {
       const input = p.getByLabel("GSTIN", {exact:true});
       if(await input.isEditable() || await input.inputValue() !== "29AKHPR7393G1ZG")
@@ -334,7 +347,7 @@ const { chromium } = require("playwright-core");
       await p.getByText(count+" walk-ins",{exact:true}).waitFor();
       await p.getByRole("button",{name:"Delete",exact:true}).first().click();
     };
-    await click("Slot overview");
+    await click("Classes & Attendance");
     if(!await p.locator("tbody tr").filter({hasText:"11:30"}).count()) await click("2");
     const busySlot = await p.locator("tbody tr").filter({hasText:"11:30"}).first().locator("td").allTextContents();
     if(busySlot[2]!=="1" || busySlot[3]!=="2") throw Error("Slot count "+busySlot);
@@ -344,6 +357,19 @@ const { chromium } = require("playwright-core");
     const sheet = require("node:child_process").execFileSync("python", ["-c",
       "import zipfile,xml.etree.ElementTree as E; z=zipfile.ZipFile('.qa/target/slot-test.xlsx'); print(len(E.fromstring(z.read('xl/worksheets/sheet1.xml')).findall('.//{*}row')))"]);
     if(Number(sheet)<=9) throw Error("Export should include subsequent pages");
+    await p.locator("tbody tr").filter({hasText:"11:30"}).first().getByText("View report").click();
+    if(!(await p.getByLabel("Time slot").inputValue()).includes("11:30")) throw Error("Slot filter lost");
+    await p.getByText(/2 check-ins in period/).waitFor();
+    if(await p.locator("main table").count()!==2) throw Error("Repeated slot summary");
+    await p.getByLabel("Instructor").selectOption({label:"Coach"});
+    await click("Slot overview");
+    if(await p.getByLabel("Instructor").inputValue()!=="ST100IN") throw Error("Instructor filter lost");
+    await click("Instructor report");
+    await click("Reset filters");
+    await p.getByText("Assigned students").waitFor();
+    await click("Overview");
+    await p.getByRole("button",{name:/Active members with receipts/}).click();
+    if(await p.getByLabel("Enrollment status").inputValue()!=="Active") throw Error("Active members shortcut lost");
     await click("Attendance");
     await removeVisit(2);
     await p.getByText("1 walk-in").waitFor();
@@ -451,6 +477,7 @@ const { chromium } = require("playwright-core");
     await fill("Name", "Second");
     await contact();
     await click("Save");
+    await click("Classes & Attendance");
     await click("Instructor report");
     await p.getByLabel("Instructor").selectOption({ label: "Coach" });
     await p.getByText(/1 students.*1 enrollments.*1 check-ins/).waitFor();
@@ -458,6 +485,7 @@ const { chromium } = require("playwright-core");
     await choose("Instructor");
     await click("Save receipt");
     await p.locator(".paper").waitFor();
+    await click("Classes & Attendance");
     await click("Instructor report");
     await p.getByLabel("Instructor").selectOption({ label: "Coach" });
     await p.getByText(/0 students.*0 enrollments.*1 check-ins/).waitFor();
@@ -503,6 +531,21 @@ const { chromium } = require("playwright-core");
     await click("New sale");
     await p.getByText(/Sales in range.*400/).waitFor();
     await click("Sales report");
+    const snapshot=p.locator(".finance-cards strong");
+    await snapshot.first().waitFor();
+    if(await snapshot.first().innerText()!=="₹400") throw Error("Incorrect current day collections");
+    await p.locator(".monthly-bars button:enabled").last().click();
+    if(await p.locator(".monthly-bars button[aria-pressed=true]").count()!==1) throw Error("Month selection failed");
+    await p.locator(".academy-analytics summary").click();
+    await p.getByRole("columnheader",{name:"Net cash flow"}).waitFor();
+    for(const width of [1024,1440]) {
+      await p.setViewportSize({width,height:950});
+      if(!await p.locator(".academy-analytics").evaluate(el=>el.scrollWidth<=el.clientWidth)) throw Error("Report overflow");
+      await p.locator(".academy-analytics summary").click();
+      if(process.env.CHECK_REPORT) await p.locator(".academy-analytics").screenshot({path:".qa/target/report-"+width+".png"});
+      await p.locator(".academy-analytics summary").click();
+    }
+    await click("Trends & forecast");
     const stats = p.locator(".sales-stats b");
     await stats.first().waitFor();
     const assert = require("node:assert/strict");
@@ -567,13 +610,13 @@ const { chromium } = require("playwright-core");
     };
     const checkTabs = async admin => {
       const expected = {
-        Workspace: ["Overview", "Enquiries", "Members", "Attendance", "Staff attendance", "Slot overview", "Instructor report"],
+        Workspace: ["Overview", "Enquiries", "Members", "Attendance", "Staff attendance", "Classes & Attendance"],
         Payments: ["Receipts", "Balance payment", "Cancelled receipts", ...(admin ? ["Validity extension"] : [])],
         Sales: admin ? ["Daily sales", "Sales report", "Sales services", "Expenses"] : ["Daily sales"],
       };
       if (admin) {
         expected.Administration = ["Company profile", "Add Course Name", "Staff registration", "User registration", "Change password"];
-        expected["Academy settings"] = ["Instructor days", "Instructor timings", "Ratings", "GST settings", "Salary rates", "WhatsApp settings"];
+        expected["Academy settings"] = ["Instructor days", "Instructor timings", "Ratings", "GST settings", "Salary rates", "WhatsApp settings", "WhatsApp templates"];
       }
       const actual = await p.locator("aside small").evaluateAll(labels =>
         Object.fromEntries(labels.map(label => [label.textContent,
