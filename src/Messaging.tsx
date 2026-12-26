@@ -5,8 +5,8 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 type Settings = Record<string, string | boolean>;
 type Entry = {id:number; created:string; channel:string; kind:string; receipt:string; last:string; state:string; result:string};
 type Report = {settings:Settings; locked:boolean; log:Entry[]};
-const defaults = { version:"v23.0", language:"en", welcome:"academy_welcome", renewal:"academy_renewal" };
-export default function Messaging({onMode}:{onMode:(v:{wa:boolean;sms:boolean})=>void}) {
+const defaults = { version:"v23.0", language:"en", staff:"academy_staff", enquiry:"academy_enquiry", low:"academy_low", finished:"academy_finished" };
+export default function Messaging({onMode}:{onMode:(v:{wa:boolean})=>void}) {
   const [draft, set] = useState<Settings>(defaults);
   const [report, show] = useState<Report>();
   const [notice, inform] = useState("");
@@ -21,10 +21,10 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean;sms:boolean})=
       show(res);
       if (init || action === "save") {
         set({...defaults,...res.settings});
-        choose(!!(res.settings.wa || res.settings.sms));
-        onMode({wa:!!res.settings.wa,sms:!!res.settings.sms});
+        choose(!!(res.settings.wa));
+        onMode({wa:!!res.settings.wa});
       }
-      if (action === "save") inform(res.settings.wa || res.settings.sms
+      if (action === "save") inform(res.settings.wa
         ? "Settings saved. Enabled channels process new messages while Vardhana is open."
         : "Free mode saved. Staff review and send WhatsApp messages manually.");
       else if (action !== "status") inform("Queue updated.");
@@ -36,7 +36,7 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean;sms:boolean})=
     const timer = setInterval(()=>void run("status"),15000);
     return ()=>clearInterval(timer);
   },[]);
-  if (!isTauri()) return <p>Free mode · Open WhatsApp from a receipt or attendance. Paid automation is available in the desktop app.</p>;
+  if (!isTauri()) return <p>Open the Windows desktop app to configure automatic WhatsApp messages.</p>;
   const field = (key:string, title:string, secret=false) => (
     <label>{title}
       <input type={secret?"password":"text"} autoComplete={secret?"new-password":"off"}
@@ -44,44 +44,36 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean;sms:boolean})=
         value={String(draft[key] || "")} onChange={e=>set({...draft,[key]:e.target.value.trim()})}/>
     </label>
   );
-  const toggle = (key:string, label:string) => <label className="later">
-    <input type="checkbox" checked={draft[key]===true} onChange={e=>set({...draft,[key]:e.target.checked})}/> {label}
-  </label>;
   return <>
-    <p>{report ? (report.settings.wa || report.settings.sms ? "Automatic mode" : "Free mode") : "Checking settings…"} · WhatsApp {report?.settings.wa?"automatic":"manual"} · SMS {report?.settings.sms?"automatic":"off"}</p>
+    <p>WhatsApp delivery is {report?.settings.wa?"automatic":"manual"}</p>
     {report?.locked && <p role="alert">The saved keys belong to another Windows profile. Re-enter settings here.</p>}
       <form onSubmit={e=>{
         e.preventDefault();
         if (!automatic) {
-          if ((report?.settings.wa || report?.settings.sms) && !confirm("Switch to manual WhatsApp and skip pending automatic messages?")) return;
-          void run("save",{...report?.settings,wa:false,sms:false});
+          if ((report?.settings.wa) && !confirm("Switch to manual WhatsApp and skip pending automatic messages?")) return;
+          void run("save",{...report?.settings,wa:false});
           return;
         }
-        if (!draft.wa && !draft.sms) return inform("Select at least one automatic channel.");
-        if (((draft.wa && !report?.settings.wa) || (draft.sms && !report?.settings.sms)) &&
-            !confirm("Enable live delivery of new messages? Provider charges may apply.")) return;
-        void run("save",draft);
+        if (!report?.settings.wa && !confirm("Send WhatsApp messages to new staff, enquirers and members at low and zero sessions? Provider charges may apply.")) return;
+        void run("save",{...draft,wa:true});
       }}>
         <label>Messaging mode
           <select disabled={!report || busy} value={automatic?"auto":"manual"} onChange={e=>choose(e.target.value==="auto")}>
             <option value="manual">Free · manual WhatsApp</option>
-            <option value="auto">Automatic · paid providers</option>
+            <option value="auto">Automatic · Meta WhatsApp Cloud API</option>
           </select>
         </label>
-        {!automatic ? <p>Staff open prefilled WhatsApp drafts, attach QR cards and press Send. No API credentials or SMS credits are needed.</p> : <>
-        <p>Only opted-in contacts are eligible. Leave Vardhana open for automatic sends. Disabling a channel skips its pending messages.</p>
+        {!automatic ? <p>Staff open prefilled WhatsApp drafts and attach staff QR cards manually. Automatic session alerts are off.</p> : <>
+        <p>Confirm permission to contact recipients before enabling. Keep Vardhana open and connected. Only new events are queued.</p>
         <div className="fields">
-          {toggle("wa","Enable Meta WhatsApp Cloud API")}
           {field("number","Phone number ID")}
           {field("token","Access token",true)}
           {field("version","Graph API version")}
           {field("language","Template language code")}
-          {field("welcome","Welcome template")}
-          {field("renewal","Renewal template")}
-          {toggle("sms","Enable MSG91 SMS · attendance and daily countdown from 9 am IST through the last valid day")}
-          {field("auth","MSG91 auth key",true)}
-          {field("attendance","Attendance template ID")}
-          {field("reminder","Reminder template ID")}
+          {field("staff","Staff QR template")}
+          {field("enquiry","Enquiry acknowledgement template")}
+          {field("low","Low sessions template")}
+          {field("finished","Sessions completed template")}
         </div>
         </>}
         <button className="main" disabled={!report || busy}>Save messaging settings</button>
@@ -89,8 +81,8 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean;sms:boolean})=
     {automatic && <>
       <p>Keys are protected by your Windows account. Leave a saved key blank to retain it.</p>
       <details><summary>Required template variables</summary>
-        <p>WhatsApp welcome and renewal use a PNG image header and seven body values in order — name, MID, course, start, end, sessions, timing.</p>
-        <p>MSG91 uses VAR1 for MID, VAR2 for days until expiry, VAR3 for end date and VAR4 for remaining sessions on attendance texts only.</p>
+        <p>Staff uses an image header for the QR and two body values in order — name and staff ID. Enquiries use the name only.</p>
+        <p>Low sessions uses name, MID, course and remaining sessions. Completion uses name, MID and course. Each milestone is sent once per receipt.</p>
       </details>
     </>}
     {notice && <p role="status">{notice}</p>}
@@ -103,9 +95,9 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean;sms:boolean})=
       </select>
     </label>
     {!report?.log.length && <p>No messages yet.</p>}
-    <PagedTable key={tab} headers={["Created","Channel","Event","Receipt","Phone","Status","Provider ID or note","Actions"]}
+    <PagedTable key={tab} headers={["Created","Channel","Event","Reference","Phone","Status","Provider ID or note","Actions"]}
       rows={report?.log.filter(r=>tab==="all"||tab===r.state) ?? []}
-      cells={r=>[r.created,r.channel,r.kind,r.receipt,"????"+r.last,r.state,r.result,
+      cells={r=>[r.created,r.channel,r.kind,r.receipt,"••••"+r.last,r.state,r.result,
         <>{["failed","unknown","retry"].includes(r.state) && <button disabled={busy} onClick={()=>{
           if (r.state!=="unknown" || confirm("Only retry after checking the provider. This could send a duplicate.")) void run("retry",r.id);
         }}>Retry</button>}

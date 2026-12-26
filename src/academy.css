@@ -1,4 +1,4 @@
-﻿.academy {
+.academy {
   font:
     15px "Segoe UI",
     sans-serif;
@@ -345,12 +345,6 @@
 .receipt-list th:first-child { border-radius: 9px 0 0 9px; }
 .receipt-list th:last-child { border-radius: 0 9px 9px 0; }
 .receipt-list td strong { font-weight: 600; }
-.receipt-list td:nth-child(-n+2) { width: 22%; }
-.receipt-list td:nth-child(-n+3) { word-break: break-word; }
-.receipt-meta { display: block; font-size: 12.5px; color: #536e80; margin-top: 5px; }
-.receipt-meta span, .receipt-time, .receipt-date, .receipt-list td:nth-child(5),
-.receipt-list td:nth-child(6) { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.academy .receipt-list :is(td,th):nth-child(6) { text-align: right; }
 .receipt-state { border-radius: 18px; padding: 3px 10px; font-size: 12px; font-weight: 600; background: #edf1f5; color: #50667b; }
 .receipt-state[data-state="Active"] { background: #def5ec; color: #066c54; }
 .receipt-state[data-state="Scheduled"] { background: #e3efff; color: #235992; }
@@ -364,57 +358,10 @@
 .academy .receipt-menu button { display: block; width: 130px; text-align: left; }
 .academy .receipt-menu button:not(:hover) { background: white; }
 .academy .receipt-menu button:last-child:not(:hover) { color: #a22b23; }
-@container (max-width: 960px) {
-  .receipt-list thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .receipt-list table, .receipt-list tbody { display: block; }
-  .receipt-list tbody tr {
-    display: grid; grid-template-columns: 1.3fr 1.3fr 1fr auto;
-    align-items: start; padding: 12px; border: 1px solid #dfe8ec; border-radius: 12px;
-    margin-bottom: 12px; break-inside: avoid;
-  }
-  .academy .receipt-list tbody td { width: auto; padding: 7px; border: 0; }
-  .receipt-list td:nth-child(2) { grid-column: 2 / 4; }
-  .receipt-list td:nth-child(5) { grid-area: 1 / 4; text-align: right; }
-  .receipt-list td:nth-child(7) { justify-self: end; }
-  .receipt-list td:nth-child(3)::before { content: "Instructor"; }
-  .receipt-list td:nth-child(4)::before { content: "Validity"; }
-  .receipt-list td:nth-child(6)::before { content: "Total"; }
-  .receipt-list td::before { display: block; font-size: 12px; font-weight: 600; color: #536e80; margin-bottom: 3px; }
-}
-@media print {
-  .receipt-list { container-type: normal; }
-  .receipt-filters, .receipt-list :is(td,th):nth-child(7) { display: none; }
-  .academy .receipt-list :is(td,th), .receipt-list .receipt-meta { font-size: 10px; padding: 4px; }
-  .receipt-list tr { break-inside: avoid; }
-}
-.assigned-students .receipt-actions { justify-content: flex-end; }
-@container (max-width: 960px) {
-  .assigned-students td:nth-child(6) { grid-column: 3 / 5; align-self: center; }
-  .assigned-students td:nth-child(6)::before { content: none; }
-}
-@media print {
-  .assigned-students :is(td,th):nth-child(6) { display: none; }
-  .academy .assigned-students .receipt-meta { padding: 0; margin-top: 2px; }
-}
 .attendance-page { container-type: inline-size; }
-.attendance-heading, .attendance-heading h2, .checkin-controls button,
-.attendance-page .sms-indicator { display: flex; align-items: center; gap: 9px; }
+.attendance-heading, .attendance-heading h2, .checkin-controls button { display: flex; align-items: center; gap: 9px; }
 .academy .attendance-heading h2 { margin: 0; font-size: 18px; }
 .attendance-heading h2 svg { color: #087f77; }
-.attendance-page .sms-indicator, .sms-dialog .attendance-heading button {
-  margin: 0 0 0 auto;
-  font-size: 13px;
-  border-radius: 20px;
-  padding: 7px 12px;
-  white-space: nowrap;
-}
-.sms-indicator i { width: 8px; height: 8px; background: #879ca9; border-radius: 50%; }
-.sms-indicator i.enabled { background: #13aa84; }
-.sms-delivery { margin-left: 12px; color: #526d7e; font-size: 13px; }
-.sms-dialog { width: min(580px,90vw); padding: 25px; border: none; border-radius: 16px; color: #153247; }
-.sms-dialog::backdrop { background: #102c3b66; }
-.sms-dialog p { line-height: 1.5; }
-.academy .sms-dialog .fields { grid-template-columns: 1fr 1fr; }
 .checkin-controls,.history-filters {
   display: grid;
   grid-template-columns: minmax(195px,1fr) minmax(165px, .45fr) auto auto;
@@ -444,10 +391,8 @@
 .academy .history-filters .search { padding-left: 36px; max-width: none; }
 .attendance-page .scroll :is(td,th) { padding: 12px; min-width: 0; white-space: nowrap; overflow-wrap: normal; }
 .attendance-page .scroll th { font-size: 13px; }
-.attendance-page .scroll td:nth-child(1), .attendance-page .scroll td:nth-child(3) { white-space: normal; overflow-wrap: break-word; }
-.attendance-page .scroll td:nth-child(4) span { color: #60788b; }
-.attendance-page .scroll td button:not(:hover) { color: #a22b23; background: #fff2f0; }
-.attendance-page .scroll td button:hover { background: #a22b23; }
+.attendance-page .scroll td[data-action="true"] button:not(:hover) { color: #a22b23; background: #fff2f0; }
+.attendance-page .scroll td[data-action="true"] button:hover { background: #a22b23; }
 .attendance-page .scroll td:last-child, .attendance-page .scroll th:last-child { text-align: right; }
 @container (max-width: 820px) {
   .checkin-controls { grid-template-columns: 1fr 1fr; gap: 8px 12px; }
@@ -455,3 +400,22 @@
   .history-filters > label { grid-column: 1 / -1; }
   .attendance-page .scroll :is(td,th) { padding: 8px 6px; font-size: 13px; }
 }
+
+.export-tools { display:flex; align-items:center; gap:12px; overflow-wrap:anywhere; justify-content:flex-end; margin: 8px 0; }
+.academy .export-tools button { display:flex; align-items:center; gap:7px; font-size:13px; padding:8px 12px; }
+.table-pan { overflow-x:auto; max-width:100%; border:1px solid #e2ebef; border-radius:10px; }
+.academy .scroll .table-pan table { width:max-content; min-width:100%; table-layout:auto; }
+.academy .scroll .table-pan table :is(th,td,button) {
+  white-space:nowrap; overflow-wrap:normal; word-break:normal; max-width:none;
+}
+.academy .scroll .table-pan :is(th,td) { padding:12px 16px; font-variant-numeric:tabular-nums; }
+.table-pan tbody tr:hover {background:#f5fafb}
+.table-pan td img {vertical-align:middle; margin-right:8px}
+@media print {
+  .export-tools,.pagination,[data-action="true"],.receipt-filters {display:none!important}
+  .table-pan {overflow:visible; border:0}
+  .academy .scroll .table-pan table {width:100%; table-layout:fixed}
+  .academy .scroll .table-pan table :is(th,td) {padding:2px;font-size:9px;white-space:normal;overflow-wrap:anywhere}
+  .table-pan tr {break-inside:avoid}
+}
+.staff-card { display:flex; gap:20px; align-items:center; padding:16px; background:#eff9f7; border-radius:14px; margin-bottom:18px; }

@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScanLine, CircleCheck, CircleX } from "lucide-react";
 import "./check-in.css";
 
@@ -79,7 +79,7 @@ export default function CheckInStation({logo, name, result, busy, onScan, exit}:
   return <div className="academy check-in-station" onClick={()=>input.current?.focus()}>
     <section>
       <img src={logo} alt={name}/>
-      <h1>Scan your membership QR</h1>
+      <h1>Scan your member or staff QR</h1>
       <div className="station-result">
         {visible && result ? <ScanFeedback result={result}/> : <ScanLine size={84} aria-hidden="true"/>}
       </div>

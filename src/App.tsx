@@ -2,11 +2,15 @@ import { ScanLine, Search, Check } from "lucide-react";
 import CheckInStation, { enableScanAudio, scanTone, ScanFeedback, type ScanResult } from "./CheckInStation";
 import PagedTable from "./PagedTable";
 import SalesReport from "./SalesReport";
+import Expenses from "./Expenses";
+import {packageAmounts, paymentAmounts} from "./gst";
 import ScheduleForm from "./ScheduleForm";
 import Scanner from "./Scanner";
 import BackgroundScanner from "./BackgroundScanner";
-import AttendanceSms from "./AttendanceSms";
-import WhatsApp, { openWelcome } from "./WhatsApp";
+import Messaging from "./Messaging";
+import {readDays} from "./ScheduleForm";
+import {QRCodeCanvas} from "qrcode.react";
+import WhatsApp, { openWelcome, openChat } from "./WhatsApp";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { get, update } from "idb-keyval";
@@ -61,6 +65,12 @@ function availableUserLogin(users: Row[]) {
 }
 
 function prepareLocalData(db: DB) {
+  // Upgrade the old zero default once. An administrator can still explicitly save 0%.
+  const company = db.tables.Company?.[0];
+  if (company && !company.inclusiveGst) {
+    if (!Number(company.gst)) company.gst = 5;
+    company.inclusiveGst = true;
+  }
   const lastLogin = { AD: 99, US: 99, ...db.lastLogin };
   for (const u of db.tables.Users || []) {
     const match = /^(AD|US)(\d+)$/i.exec(u.login);
@@ -89,7 +99,7 @@ const initial: DB = {
   mid: 1000,
   receipt: 1,
   tables: {
-    Company: [{ id: "1", name: "Vardhana Swimming Academy", gst: 0 }],
+    Company: [{ id: "1", name: "Vardhana Swimming Academy", gst: 5, inclusiveGst: true }],
     Days: seed(["Tuesday – Sunday", "Saturday & Sunday", "All days"]),
     Timings: seed(
       Array.from({ length: 14 }, (_, i) => clock(i + 6) + " – " + clock(i + 7)),
@@ -236,7 +246,7 @@ function Picture({
   );
 }
 export default function App() {
-  const [channels, setChannels] = useState({wa:false,sms:false,reminders:false});
+  const [channels, setChannels] = useState({wa:false});
   const [db, setDB] = useState<DB>(),
     [uid, login] = useState(""),
     [page, P] = useState("Overview"),
@@ -271,6 +281,7 @@ export default function App() {
     inactiveIds = new Set(members.filter(m => m.inactive).map(m => m.id)),
     courses = rows("Courses").filter((r) => r.status === "Active"),
     staff = rows("Staff").filter((r) => r.role === "Instructor");
+  const salaryRates = {otRate: company.otRate ?? 100, incentiveRate: company.incentiveRate ?? 200};
   const gstin = company.gstin?.trim() || "29AKHPR7393G1ZG";
   const setup = !users.length;
   function go(p: string, m = "", record: Row = {}) {
@@ -279,12 +290,12 @@ export default function App() {
     F({ ...record });
     Q("");
     A(
-      ["Daily sales", "Attendance", "Instructor report"].includes(p)
+      ["Daily sales", "Attendance", "Staff attendance", "Instructor report"].includes(p)
         ? today
         : "",
     );
     B(
-      ["Daily sales", "Attendance", "Instructor report"].includes(p)
+      ["Daily sales", "Attendance", "Staff attendance", "Instructor report"].includes(p)
         ? today
         : "",
     );
@@ -298,7 +309,6 @@ export default function App() {
       date: today,
       status: "Active",
       discount: 0,
-      sms: "No",
       role: p === "Users" ? "User" : "Instructor",
       ...r,
     });
@@ -425,7 +435,6 @@ export default function App() {
                 const local = digits.replace(/^91(?=\d{10}$)/, "");
                 patch({
                   [k]: local ? "+91" + local : "",
-                  ...(page==="Members" || f.newMember ? {smsConsent:null,sms:"No"} : {}),
                   ...(f.newMember ? { enquiry: "" } : {}),
                 });
               }}
@@ -485,7 +494,7 @@ export default function App() {
         {user &&
           btn("Cancel", () =>
             navigate(
-              ["Password", "Enrollment", "GST settings"].includes(page)
+              ["Password", "Enrollment", "GST settings", "Salary rates"].includes(page)
                 ? page === "Enrollment"
                   ? "Members"
                   : "Overview"
@@ -611,7 +620,7 @@ export default function App() {
       field("name", "Course name"),
       field("days", "Validity days", "number", false, { min: 1, step: 1 }),
       field("sessions", "Sessions", "number", false, { min: 1, step: 1 }),
-      field("fees", "Fees ₹", "number"),
+      field("fees", "Fees ₹ (including GST)", "number"),
       field("discount", "Max discount ₹", "number"),
       field("status", "Status", ["Active", "Deactive"]),
     ],
@@ -682,13 +691,6 @@ export default function App() {
       field("gender", "Gender", ["Female", "Male", "Other"]),
       address,
       photo,
-      channels.reminders && <label key="permission" className="later">
-        <input type="checkbox" disabled={!/^\+91\d{10}$/.test(f.phone || "")}
-          checked={!!f.phone && f.smsConsent===f.phone}
-          onChange={e=>patch({smsConsent:e.target.checked ? f.phone : null,
-            sms:e.target.checked?"Yes":"No"})}/>
-        SMS · attendance and daily renewal countdown
-      </label>,
     ],
     Ratings: [name],
   };
@@ -700,7 +702,6 @@ export default function App() {
       gender: r.gender,
       photo: r.photo,
       enquiry: r.id,
-       smsConsent:null, sms:"No",
       course: courses.find((c) => c.id === r.course)?.id || "",
     };
     if (creating) patch(profile);
@@ -712,7 +713,6 @@ export default function App() {
       mid,
       course,
       newMember: !!profile || !enabledMembers.length,
-      sms: "No",
       ...profile,
       start:
         renewal && remaining(renewal) > 0 && renewal.end >= today
@@ -726,6 +726,11 @@ export default function App() {
       mode: "Cash",
     });
   }
+  // Keep staff cards stable across role changes, which only change the ID suffix.
+  const staffCode = (record: Row) => "VA-ST-" + record.id.match(/^ST(\d+)/)?.[1];
+  function thankEnquirer(record: Row) {
+    openChat(record.phone, "Hello "+record.name+", thank you for enquiring with Vardhana Swimming Academy. Please reply here with any questions about our swimming classes.", true);
+  }
   function save() {
     if (page === "Company" && !admin) return;
     if (page === "Users" || page === "Password") return saveUser();
@@ -736,7 +741,7 @@ export default function App() {
       if (!admin || !staffId) return;
       if (f.id && f.role !== "Instructor" && receipts.some(r => r.teacher === f.id))
         return alert("Instructor linked to enrollments");
-      const record = { ...f, id: staffId, executive: f.executive || user.name };
+      const record = { ...f, newCard: !f.id, id: staffId, executive: f.executive || user.name };
       const changes: Record<string, Row[]> = {
         Staff: [record, ...rows("Staff").filter(r => r.id !== f.id)],
       };
@@ -746,12 +751,13 @@ export default function App() {
             changes[table] = rows(table).map(r => r.teacher === f.id ? { ...r, teacher: staffId } : r);
         }
       }
-      return commit(changes, () => go("Staff"), f.id ? {} : { lastStaff: staffNumber });
+      return commit(changes, () => go("Staff", "", f.id ? {} : {card:staffId}), f.id ? {} : { lastStaff: staffNumber });
     }
     commit(
       {
         [page]: put(page, {
           ...f,
+          ...(page==="Enquiries" ? {acknowledge: !f.id} : {}),
           executive: f.executive || user!.name,
           ...(page === "Enquiries" && f.note?.trim()
             ? {
@@ -764,7 +770,10 @@ export default function App() {
             : {}),
         }),
       },
-      () => go(page === "Company" ? "Overview" : page),
+      () => {
+        go(page === "Company" ? "Overview" : page);
+        if (page === "Enquiries" && !f.id && !channels.wa) thankEnquirer(f);
+      },
     );
   }
   function toggleMember(m: Row) {
@@ -772,7 +781,7 @@ export default function App() {
     const action = m.inactive ? "Reactivate" : "Deactivate";
     const effect = m.inactive
       ? "Existing dates and session balances still apply."
-      : "Attendance, enrollment and reminders will stop. History and balances will be kept. Course dates will continue to run.";
+      : "Attendance, enrollment and session alerts will stop. History and balances will be kept. Course dates will continue to run.";
     if (!confirm(action+" "+m.name+" (MID "+m.id+")?\n\n"+effect)) return;
     commit({Members:put("Members",{...m,inactive:!m.inactive})},()=>{
       H("");
@@ -812,11 +821,13 @@ export default function App() {
   function remove(r: Row) {
     if (!admin || page==="Members" || (page === "Users" && r.id === uid)) return;
     if (
+      (page === "Staff" && rows("Expenses").some(e=>e.staffKey===staffCode(r))) ||
+      (page === "Staff" && rows("StaffAttendance").some(a=>a.code===staffCode(r))) ||
       (page === "Staff" && ["Receipts", "Attendance"].some(k => rows(k).some(x => x.teacher === r.id))) ||
       (page === "Courses" && ["Receipts", "Enquiries"].some(k => rows(k).some(x => x.course === r.id)))
     )
       return alert(
-        page==="Staff" ? "This staff member has enrollment or attendance history." : "This course has linked records. You can deactivate the course instead.",
+        page==="Staff" ? "This staff member has enrollment, attendance or salary history." : "This course has linked records. You can deactivate the course instead.",
       );
     if (
       confirm(
@@ -841,8 +852,6 @@ export default function App() {
     member = creating ? {
       id: String(data.mid), name: f.name, phone: f.phone, date: today,
       address: f.address, gender: f.gender,
-      sms: f.sms,
-      smsConsent:f.smsConsent,
       photo: f.photo, enquiry: f.enquiry,
     } : find("Members", f.mid);
   function memberChanges(): Record<string, Row[]> {
@@ -853,9 +862,12 @@ export default function App() {
       ...(enquiry ? { Enquiries: put("Enquiries", { ...enquiry, mid: member.id }) } : {}),
     };
   }
-  const base = round((course?.fees || 0) - Number(f.discount || 0)),
-    tax = round((base * company.gst) / 100),
-    total = round(base + tax);
+  const rate = Number(company.gst);
+  const {total,tax,subtotal} = packageAmounts(Number(course?.fees || 0),Number(f.discount || 0),rate);
+  const payingBalance = page === "Balance payment" && selected;
+  const paymentRate = payingBalance ? Number(payingBalance.rate || 0) : rate;
+  const paidBefore = payingBalance ? sum(payingBalance.payments, "paid") : 0;
+  const paymentSplit = paymentAmounts(Number(f.paid || 0),paidBefore,paymentRate);
   const end = shift(f.start, Number(course?.days || 1) - 1);
   const payment = (max: number) => (
     <>
@@ -870,7 +882,13 @@ export default function App() {
       {date}
       {max > Number(f.paid || 0) &&
         field("next", "Next payment", "date", false, { min: today })}
-      <p>Balance · {money(round(max - (+f.paid || 0)))}</p>
+      <p aria-live="polite" className="form-section">
+        {Number(f.paid)>0 && Number(f.paid)<=max && <>
+          This payment · Before GST {money(paymentSplit.subtotal)} · Included GST ({paymentRate}%) {money(paymentSplit.tax)}
+          <br />
+        </>}
+        Balance · {money(round(max - (+f.paid || 0)))}
+      </p>
     </>
   );
   const installment = {
@@ -906,11 +924,22 @@ export default function App() {
       newRecord ? { receipt: data.receipt + 1, mid: data.mid + (creating ? 1 : 0) } : {},
     );
   }
-  const slots = field(
-    "slot",
-    "Timing",
-    rows("Timings").map((r) => r.name),
-  );
+  function timingOptions() {
+    const counts = new Map<string,Set<string>>();
+    const selectedDays = readDays(f.days || "");
+    for (const r of receipts) {
+      if (r.id===f.receipt || inactiveIds.has(r.mid) || remaining(r)<=0 ||
+          r.end < (f.start || today) || (f.end && r.start>f.end)) continue;
+      const days = readDays(r.days || "");
+      if (selectedDays.length && days.length && !days.some(day=>selectedDays.includes(day))) continue;
+      if (!counts.has(r.slot)) counts.set(r.slot,new Set());
+      counts.get(r.slot)!.add(r.mid);
+    }
+    return field("slot","Timing", rows("Timings").map(({name})=>{
+      const n=counts.get(name)?.size || 0;
+      return [name, name+" · "+n+(n===1?" member":" members")];
+    }));
+  }
   const teacher = field("teacher", "Instructor", options(staff));
   const lookup = (rs: Row[]) =>
     field(
@@ -1015,7 +1044,8 @@ export default function App() {
     Enquiries: "Enquiries",
   };
   const fields: Record<string, string> = {
-    Enquiries: "phone date gender course rating follow comment executive mid",
+    Enquiries: "phone date gender course rating follow comment source address executive mid",
+    Members: "phone date gender address",
     Courses: "days sessions fees discount status",
     Staff: "role phone date email salary",
     Users: "role phone email",
@@ -1038,6 +1068,9 @@ export default function App() {
   }
   function ticket(r: Row) {
     const m = person(r);
+    const paid = sum(r.payments,"paid");
+    const paidSplit = paymentAmounts(paid,0,Number(r.rate || 0));
+    let prior = 0;
     const message = [
       company.name,
       "Receipt #" + r.id + " · MID " + r.mid,
@@ -1047,20 +1080,16 @@ export default function App() {
       r.days + " · " + r.slot,
       "Instructor: " + instructor(r),
       "Fees " + money(+r.fees) + " · Discount " + money(r.discount),
-      "GST " + money(r.tax) + " (" + r.rate + "%) " + (r.gstin || gstin),
-      "Total " + money(r.total) + " · Balance " + money(due(r)),
-      ...r.payments.map(
-        (p: Row) =>
-          p.date +
-          " · " +
-          p.mode +
-          " " +
-          money(p.paid) +
-          " " +
-          (p.details || "") +
-          " · " +
-          p.executive,
-      ),
+      "GSTIN " + (r.gstin || gstin),
+      "Subtotal " + money(round(r.total-r.tax)) + " · GST (" + r.rate + "%) " + money(r.tax),
+      "Total including GST " + money(r.total) + " · Balance " + money(due(r)),
+      "Paid " + money(paid) + " · Before GST " + money(paidSplit.subtotal) + " · Included GST " + money(paidSplit.tax),
+      ...r.payments.map((p: Row) => {
+        const split = paymentAmounts(Number(p.paid),prior,Number(r.rate || 0));
+        prior = round(prior + Number(p.paid));
+        return [p.date,p.mode+" "+money(p.paid),"Includes GST "+money(split.tax),p.details,p.executive]
+          .filter(Boolean).join(" · ");
+      }),
       due(r) ? "Next payment " + (r.next || "—") : "",
       "Card ID " + qr(r),
     ].join("\n");
@@ -1125,8 +1154,18 @@ export default function App() {
     const code = (scanned ?? f.code ?? "").trim().toUpperCase();
     const date = station || notify ? localDay() : f.date;
     if (!date || date > localDay()) return fail("Choose a valid attendance date.");
+    if (/^VA-ST-\d+$/.test(code) || (!scanned && /^ST\d+[A-Z]+$/.test(code))) {
+      const staffMember = rows("Staff").find(r=>staffCode(r)===code || r.id===code);
+      if (!staffMember) return fail("Staff member not found.");
+      const inTime = new Date().toTimeString().slice(0,8);
+      return commit({StaffAttendance:put("StaffAttendance",{
+        date,inTime,code:staffCode(staffMember),staffId:staffMember.id,name:staffMember.name,role:staffMember.role
+      })},()=>report({kind:"success",title:"Staff check-in successful",
+        detail:[station ? staffMember.name.split(" ")[0] : staffMember.name,date,inTime].join(" · ")},{date}),
+        {},()=>fail("Could not save staff attendance."));
+    }
     if (scanned !== undefined && !/^VA-\d+-\d+$/.test(code))
-      return fail("Use a Vardhana membership QR code.");
+      return fail("Use a Vardhana member or staff QR code.");
     const mid = scanMember(code);
     if (!mid || !find("Members",mid)) return fail("Member not found. Check the code or contact reception.");
     if (inactiveIds.has(mid)) return fail("This member is inactive. Contact reception.");
@@ -1152,7 +1191,8 @@ export default function App() {
     commit({
       Attendance: put("Attendance", {
         recordedAt: now,
-        smsRemaining: left,
+        sessionsLeft: left,
+        milestone: left===0 ? "finished" : left===4 || (left<4 && !visits(r).length) ? "low" : undefined,
         inTime: new Date(now).toTimeString().slice(0,8),
         mid, receipt:r.id, date, name:memberName, teacher:r.teacher,
         instructor:instructor(r), slot:r.slot,
@@ -1161,7 +1201,7 @@ export default function App() {
       report({kind:"success", title:"Check-in successful",
         detail: [station ? memberName.split(" ")[0] : memberName, station ? "Valid until "+r.end : date,
           left + (left === 1 ? " session left" : " sessions left")].join(" \u00b7 ")},
-        {date, smsEvent:channels.sms ? id : undefined, smsReceipt:r.id});
+        {date});
       if (!station && !notify) { A(date); B(date); Q(""); }
     }, {}, ()=>fail("Could not save attendance. Ask reception to reopen the app."));
   }
@@ -1198,32 +1238,13 @@ export default function App() {
   const shortDate = (date: string) => date ? new Date(date).toLocaleDateString("en-GB", {
       day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
     }) : "—";
-  function enrollmentCells(r: Row, assigned: boolean): ReactNode[] {
+  const enrollmentHeaders = "MID|Member|Phone|Receipt|Course|Instructor|Days|Time slot|Start|End|Status|Sessions left|Total sessions|Extension";
+  function enrollmentCells(r: Row): ReactNode[] {
     const m = person(r);
     const state = status(r);
-    return [
-      <>
-        <strong>{m.name}</strong>
-        <span className="receipt-meta">MID {r.mid}{m.phone && <> · <span>{m.phone}</span></>}</span>
-      </>,
-      <>
-        <strong>{r.name}</strong>
-        <span className="receipt-meta">{assigned ? r.days : "Receipt #" + r.id}</span>
-      </>,
-      <>
-        {instructor(r)}
-        <span className="receipt-meta receipt-time">{r.slot}</span>
-      </>,
-      <>
-        <span className="receipt-date">{shortDate(r.start)}</span>
-        <span className="receipt-meta receipt-date">to {shortDate(r.end)}</span>
-        {r.reason && <span className="receipt-meta">Extension · {r.reason}</span>}
-      </>,
-      <>
-        <span className="receipt-state" data-state={state}>{state}</span>
-        <span className="receipt-meta">{assigned ? remaining(r)+" of "+r.sessions+" left" : remaining(r)+" sessions left"}</span>
-      </>,
-    ];
+    return [r.mid, m.name, m.phone, r.id, r.name, instructor(r), r.days, r.slot,
+      r.start, r.end, <span className="receipt-state" data-state={state}>{state}</span>,
+      remaining(r), r.sessions, r.reason];
   }
   function instructorReport() {
     const roster = receipts.filter(
@@ -1304,10 +1325,10 @@ export default function App() {
         <h2>Assigned students</h2>
         <div className="receipt-list assigned-students">
           {grid(
-            "Student|Course|Instructor|Validity|Status" + (admin ? "|Actions" : ""),
+            enrollmentHeaders + (admin ? "|Actions" : ""),
             roster,
             (r) => [
-              ...enrollmentCells(r, true),
+              ...enrollmentCells(r),
               ...(admin ? [
                 <div className="receipt-actions">
                   {btn("Reassign", () => go("Receipts", "edit", { ...r, receipt: r.id }))}
@@ -1337,16 +1358,98 @@ export default function App() {
     );
   }
   function screen(): ReactNode {
+    if (page === "WhatsApp settings" && admin) return <Messaging onMode={setChannels}/>;
+    if (page === "Staff attendance") {
+      const entries = rows("StaffAttendance").filter(a=>within(a.date) && matchesSearch(a.staffId,a.name,a.role));
+      return <>
+        <p>Scan a staff QR on any tab. Use Attendance for manual entry or camera scans.</p>
+        {range}{search}
+        <h2>{new Set(entries.map(a=>a.code)).size} staff · {entries.length} check-ins</h2>
+        {grid("Staff ID|Name|Designation|Date|Time"+(admin?"|Actions":""),entries,
+          a=>[a.staffId,a.name,a.role,a.date,a.inTime,...(admin?[btn("Delete",()=>{
+            if(confirm("Remove this staff check-in?")) commit({StaffAttendance:rows("StaffAttendance").filter(x=>x.id!==a.id)},()=>{});
+          })]:[])],true)}
+      </>;
+    }
+    if (page === "Slot overview") {
+      const day = f.day || today;
+      const weekday = new Date(day+"T12:00:00").toLocaleDateString("en-US",{weekday:"long"});
+      const groups = new Map<string,{id:string; assigned:Set<string>; present:Set<string>; visits:number; coaches:Set<string>}>();
+      function group(slot: string) {
+        const id = slot || "Unrecorded";
+        if (!groups.has(id)) groups.set(id,{id,assigned:new Set(),present:new Set(),visits:0,coaches:new Set()});
+        return groups.get(id)!;
+      }
+      rows("Timings").forEach(t=>group(t.name));
+      const period = validVisits.filter(a=>a.date===day);
+      const used = new Map<string,number>();
+      for(const a of validVisits) if(a.date<day) used.set(a.receipt,(used.get(a.receipt)||0)+1);
+      let unknown = 0;
+      for(const r of receipts) {
+        if (inactiveIds.has(r.mid) || day<r.start || day>r.end || (used.get(r.id)||0)>=r.sessions ||
+          (filter && r.teacher!==filter)) continue;
+        const days = readDays(r.days || "");
+        if (!days.length) unknown++;
+        if (!days.includes(weekday)) continue;
+        const bucket = group(r.slot);
+        bucket.assigned.add(r.mid);
+        if(instructor(r)) bucket.coaches.add(instructor(r));
+      }
+      for(const a of period) {
+        const r=receiptIndex.get(a.receipt);
+        if(filter && (a.teacher || r?.teacher)!==filter) continue;
+        const bucket=group(a.slot || r?.slot);
+        bucket.present.add(a.mid);
+        bucket.visits++;
+      }
+      const slots = [...groups.values()].sort((a,b)=>a.assigned.size-b.assigned.size || a.id.localeCompare(b.id));
+      return <>
+        <div className="fields">
+          <label>Planning date<input type="date" value={day} onChange={e=>patch({day:e.target.value})}/></label>
+          <label>Instructor<select value={filter} onChange={e=>H(e.target.value)}>
+            <option value="">All instructors</option>
+            {staff.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+          </select></label>
+        </div>
+        <h2>{weekday} · {shortDate(day)}</h2>
+        <p>Fewest scheduled members first. Scheduled counts distinct members with sessions available at the start of the day, using current assignments. Attendance uses the slot recorded at check-in. Repeat visits count once under Members present.</p>
+        {!!unknown && <p>{unknown} enrollments excluded from scheduled counts because their weekdays are unknown.</p>}
+        {grid("Time slot|Scheduled members|Members present|Check-ins|Instructors",slots,
+          t=>[t.id,t.assigned.size,t.present.size,t.visits,[...t.coaches].join(", ") || "—"],true)}
+      </>;
+    }
+    if (page === "Expenses" && admin)
+      return <Expenses initialPayroll={mode==="payroll"} today={today} staff={rows("Staff")} entries={rows("Expenses")}
+        staffKey={staffCode} rates={salaryRates} busy={busy} save={(entry,done)=>{
+          if (!admin || busy) return;
+          const updated = put("Expenses",{...entry, recordedBy:user.login});
+          // Installments share a monthly breakdown, but each keeps its own payment amount.
+          commit({Expenses:entry.pay ? updated.map(e=>
+            e.category==="Salary" && e.period===entry.period && e.staffKey===entry.staffKey
+              ? {...e,rate:entry.rate,pay:entry.pay} : e) : updated}, done);
+        }} remove={entry=>{
+          if (!admin || busy) return;
+          commit({Expenses:rows("Expenses").filter(x=>x.id!==entry.id)},()=>{});
+        }}/>;
     if (page === "Sales report" && admin)
       return <SalesReport today={today} academy={company.name} receipts={receipts}
         history={rows("BalanceHistory")} sales={rows("Sales")} />;
+    if (page === "Salary rates" && admin)
+      return form(<>
+        {field("otRate","Rate per OT unit (₹)","number",false,{max:10000000})}
+        {field("incentiveRate","Rate per incentive (₹)","number",false,{max:10000000})}
+        <p className="form-section">Rates are saved with the first payment for each staff member and salary month. Later installments keep those rates.</p>
+      </>, "Save salary rates", ()=>{
+        commit({Company:put("Company",{...company,otRate:Number(f.otRate),incentiveRate:Number(f.incentiveRate)})},
+          ()=>go("Expenses","payroll"));
+      });
     if (page === "GST settings" && admin)
       return form(<>
         <label>GSTIN<input readOnly value={gstin} /></label>
         {field("gst", "GST (%)", "number", false, { max: 100 })}
-        <p className="form-section">The new rate applies to future enrollments and renewals. Existing receipts and balances stay the same.</p>
+        <p className="form-section">Course fees include GST. Discounts reduce the total before GST is calculated. The new rate applies to future enrollments and renewals. Existing receipts and balances stay the same.</p>
       </>, "Save GST rate", () => {
-        commit({ Company: put("Company", { ...company, gst: Number(f.gst) }) }, () => go("Overview"));
+        commit({ Company: put("Company", { ...company, inclusiveGst:true, gst: Number(f.gst) }) }, () => go("Overview"));
       });
     if (page === "Overview")
       return (
@@ -1400,8 +1503,8 @@ export default function App() {
             </p>
           )}
           <h2>Outstanding payments</h2>
-          {grid("Member|Receipt|Outstanding|Next payment|", pending, (r) => [
-            label(person(r)),
+          {grid("MID|Member|Phone|Receipt|Outstanding|Next payment|", pending, (r) => [
+            r.mid, person(r).name, person(r).phone,
             r.id,
             money(due(r)),
             r.next || "—",
@@ -1421,8 +1524,8 @@ export default function App() {
             btn("Follow up", () => edit("Enquiries", r)),
           ])}
           <h2>Memberships ending within 7 days</h2>
-          {grid("Member|Course|End date|Remaining|", renew, (r) => [
-            label(person(r)),
+          {grid("MID|Member|Phone|Course|End date|Remaining|", renew, (r) => [
+            r.mid, person(r).name, person(r).phone,
             r.name,
             r.end,
             remaining(r),
@@ -1466,12 +1569,12 @@ export default function App() {
         <>
           <h2>{label(member)}</h2>
           {grid(
-            "Receipt|Course|Validity|Status|",
+            "Receipt|Course|Start|End|Status|",
             receipts.filter((r) => r.mid === member.id),
             (r) => [
               r.id,
               r.name,
-              r.start + " – " + r.end,
+              r.start, r.end,
               status(r),
               btn("View QR", () => show(r)),
             ],
@@ -1495,6 +1598,7 @@ export default function App() {
           save,
         );
       const keys = fields[page]?.split(" ") || [];
+      const photos = rows(page).some(r=>!!r.photo);
       const summaries = new Map<string, { course: Row; balance: number }>();
       if (page === "Members") {
         const priority = (r: Row) => status(r) === "Active" ? 2 : status(r) === "Scheduled" ? 1 : 0;
@@ -1507,6 +1611,7 @@ export default function App() {
           summaries.set(r.mid, summary);
         }
       }
+      const card = page==="Staff" && find("Staff",f.card);
       function memberCells(m: Row) {
         const summary = summaries.get(m.id);
         const state = m.inactive ? "Inactive" : summary ? status(summary.course) : m.snapshotStatus || "Not enrolled";
@@ -1518,6 +1623,29 @@ export default function App() {
       }
       return (
         <>
+          {card && <div className="staff-card">
+            <QRCodeCanvas id="staff-qr" size={480} style={{width:160,height:160}} marginSize={4} value={staffCode(card)}/>
+            <div><h2>{card.name} · {card.id}</h2>
+            <p>{channels.wa ? "New staff cards are sent through the WhatsApp queue." : "Download the QR and attach it to the WhatsApp draft."}</p>
+            {btn("Download QR",()=>{
+              const link=document.createElement("a");
+              link.download=card.id+".png";
+              link.href=document.querySelector<HTMLCanvasElement>("#staff-qr")!.toDataURL();
+              link.click();
+            })}
+            {btn("Open WhatsApp",async ()=>{
+              try {
+                const canvas = document.querySelector<HTMLCanvasElement>("#staff-qr")!;
+                const blob = await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve));
+                if(!blob) throw Error();
+                await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);
+                patch({cardNote:"QR copied. Paste it in WhatsApp with Ctrl+V."});
+              } catch { patch({cardNote:"Download the QR and attach the image in WhatsApp."}); }
+              openChat(card.phone,"Welcome to Vardhana Swimming Academy, "+card.name+". Your staff ID is "+card.id+". Scan your staff QR to mark attendance.",true);
+            })}
+            {f.cardNote && <p role="status">{f.cardNote}</p>}
+            {btn("Close card",()=>F({}))}</div>
+          </div>}
           {(admin || ["Members", "Enquiries"].includes(page)) &&
             btn(
               page === "Members"
@@ -1555,7 +1683,7 @@ export default function App() {
             </>
           )}
           {grid(
-            ["ID", "Name", ...(page === "Members" ? ["End date", "Balance", "Status"] : []), "Actions", ...keys].join("|"),
+            ["ID", "Name", ...(page === "Members" ? ["End date", "Balance", "Status"] : []), ...keys, ...(photos?["Photo"]:[]), "Actions"].join("|"),
             rows(page).filter(
               (r) =>
                 page==="Members" ? (admin ? (!filter || !!r.inactive===(filter==="inactive")) : !r.inactive) :
@@ -1570,11 +1698,12 @@ export default function App() {
             ),
             (r) => [
               displayId(r),
-              <>
-                {r.photo && <img src={r.photo} />}
-                {r.name}
-              </>,
+              r.name,
               ...(page === "Members" ? memberCells(r) : []),
+              ...keys.map((k) =>
+                k === "course" ? find("Courses", r.course)?.name : r[k],
+              ),
+              ...(photos ? [r.photo && <img alt="" src={r.photo}/>]:[]),
               <>
                 {page === "Members" && (
                   <>
@@ -1590,6 +1719,8 @@ export default function App() {
                       )}
                   </>
                 )}
+                {page==="Staff" && btn("Staff QR",()=>F({card:r.id}))}
+                {page==="Enquiries" && btn("WhatsApp",()=>thankEnquirer(r))}
                 {page === "Enquiries" &&
                   r.mid &&
                   btn("MID " + r.mid, () => {
@@ -1607,9 +1738,6 @@ export default function App() {
                     onClick={()=>go("Members","delete",{mid:r.id})}>Permanently delete</button>
                 </> : btn("Delete", () => remove(r)))}
               </>,
-              ...keys.map((k) =>
-                k === "course" ? find("Courses", r.course)?.name : r[k],
-              ),
             ],
           )}
         </>
@@ -1676,7 +1804,7 @@ export default function App() {
                 "Days",
                 rows("Days").map((r) => r.name),
               )}
-              {slots}
+              {timingOptions()}
               {field("start", "Start date", "date", false, { min: today })}
               <p>
                 Receipt #{data.receipt} · {user!.name}
@@ -1697,7 +1825,7 @@ export default function App() {
                     Validity period · {course.days} days · {course.sessions}{" "}
                     sessions
                     <br />
-                    Ends {end} · Fees {money(+course.fees)}
+                    Ends {end} · Fees including GST {money(+course.fees)}
                   </p>
                   {field(
                     "discount",
@@ -1707,7 +1835,7 @@ export default function App() {
                     { max: course.discount },
                   )}
                   <p>
-                    GST {money(tax)} · Total {money(total)}
+                    Subtotal {money(subtotal)} · Included GST ({rate}%) {money(tax)} · Total {money(total)}
                   </p>
                   <h2 className="form-section">Payment</h2>
                   {payment(total)}
@@ -1758,7 +1886,7 @@ export default function App() {
                     fees: course.fees,
                     discount: +f.discount,
                     gstin,
-                    rate: Number(company.gst),
+                    rate,
                     tax,
                     total,
                     sessions: +course.sessions,
@@ -1864,14 +1992,12 @@ export default function App() {
       return (
         <div className="attendance-page">
           <div className="attendance-heading">
-            <h2><ScanLine size={21}/>Member check-in</h2>
-            <AttendanceSms admin={admin} enabled={channels.sms}
-              onEnabled={()=>setChannels(old=>({...old,sms:true}))}
-              event={f.smsEvent} receipt={f.smsReceipt} />
+            <h2><ScanLine size={21}/>Check-in</h2>
+            <span>Member and staff QR codes accepted</span>
           </div>
           <form className="checkin-controls" onSubmit={e=>{e.preventDefault();checkIn();}}>
-            {field("code", "Scan QR or enter MID", "text", false, {
-              id: "scan", autoFocus: true, autoComplete: "off", placeholder:"Scan a card or type the member ID",
+            {field("code", "Scan QR or enter MID / staff ID", "text", false, {
+              id: "scan", autoFocus: true, autoComplete: "off", placeholder:"Scan a card or type an ID",
               onKeyDown: enableScanAudio,
               onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
                 patch({code:e.target.value, receipt:"", result:undefined}),
@@ -1893,17 +2019,20 @@ export default function App() {
             <button type="button" onClick={()=>{A(today);B(today);Q("");}}>Today</button>
           </div>
           {grid(
-            "Member|Check-in|Instructor|Sessions left|Receipt" + (admin ? "|Actions" : ""),
+            "MID|Member|Date|Time|Instructor|Time slot|Sessions left|Total sessions|Receipt" + (!channels.wa ? "|WhatsApp" : "") + (admin ? "|Actions" : ""),
             list,
             (a) => {
               const r = find("Receipts", a.receipt);
               const sessions = r?.sessions ?? a.sessions;
               return [
-                <><strong>{a.name}</strong><span className="receipt-meta">MID {a.mid}</span></>,
-                <>{shortDate(a.date)}<span className="receipt-meta">{a.inTime}</span></>,
-                <>{a.instructor || (r && instructor(r))}<span className="receipt-meta">{a.slot || r?.slot}</span></>,
-                <><strong>{r ? remaining(r) : a.remaining}</strong>{sessions && <span> / {sessions}</span>}</>,
+                a.mid, a.name, a.date, a.inTime, a.instructor || (r && instructor(r)),
+                a.slot || r?.slot, r ? remaining(r) : a.remaining, sessions,
                 r?.id || "Unlinked",
+                ...(!channels.wa ? [r && a.milestone && remaining(r)===a.sessionsLeft &&
+                  permittedPhone(person(r)) && btn(a.sessionsLeft ? "Low sessions" : "Completed",()=>
+                    openChat(person(r).phone,"Hello "+person(r).name+", "+(a.sessionsLeft
+                      ? "you have "+a.sessionsLeft+" sessions remaining for "+r.name
+                      : "you have completed all sessions for "+r.name)+" at Vardhana Swimming Academy.",true))] : []),
                 ...(admin ? [!a.sourceCourse && btn("Delete", () => remove(a))] : []),
               ];
             },
@@ -1975,8 +2104,8 @@ export default function App() {
           <h2>
             {admin ? "Sales in range" : "Today"} · {money(sum(sales, "total"))}
           </h2>
-          {grid("Time|Name|Total|", sales, (r) => [
-            r.time,
+          {grid("Date|Time|Name|Total|", sales, (r) => [
+            r.date, r.time?.split(/,\s*/).pop(),
             r.name,
             money(r.total),
             btn("View", () => go(page, "print", { sale: r.id })),
@@ -1989,7 +2118,7 @@ export default function App() {
       return form(
         <>
           {teacher}
-          {slots}
+          {timingOptions()}
           {field("end", "End date", "date", false, {
             min: [selected.start, ...visits(selected).map((a) => a.date)]
               .sort()
@@ -2034,19 +2163,13 @@ export default function App() {
         </select>}
         </div>
         {grid(
-          "Member|Course|Instructor|Validity|Status|Total" + (cancelled ? "" : "|Actions"),
+          enrollmentHeaders + "|Total|Due" + (cancelled ? "" : "|Actions"),
           list,
           (r) => {
             const balance = due(r);
             const menuId = "receipt-options-" + r.id;
             return [
-              ...enrollmentCells(r, false),
-              <>
-                <strong>{money(r.total)}</strong>
-                <span className={balance > 0 ? "receipt-meta outstanding" : "receipt-meta"}>
-                  {balance || cancelled ? money(balance)+" due" : "Paid"}
-                </span>
-              </>,
+              ...enrollmentCells(r), money(r.total), money(balance),
               ...(cancelled ? [] : [
               <div className="receipt-actions">
                 {btn("View QR", () => show(r))}
@@ -2088,7 +2211,8 @@ export default function App() {
     );
   }
   function navigate(p: string) {
-    if (p === "GST settings" && admin) go(p, "form", { gst: company.gst });
+    if (p === "Salary rates" && admin) go(p,"form",salaryRates);
+    else if (p === "GST settings" && admin) go(p, "form", { gst: company.gst });
     else if (p === "Company" && admin) edit(p, { ...company, gstin });
     else if (p === "Password") edit(p);
     else if (p === "Enrollment") enroll();
@@ -2111,6 +2235,8 @@ export default function App() {
       "Enquiries",
       "Members",
       "Attendance",
+      "Staff attendance",
+      "Slot overview",
       "Instructor report",
     ],
     [
@@ -2120,7 +2246,7 @@ export default function App() {
       "Cancelled receipts",
       ...(admin ? ["Validity extension"] : []),
     ],
-    ["Sales", "Daily sales", ...(admin ? ["Sales report", "Services"] : [])],
+    ["Sales", "Daily sales", ...(admin ? ["Sales report", "Services", "Expenses"] : [])],
     ...(admin
       ? [
           [
@@ -2131,7 +2257,7 @@ export default function App() {
             "Users",
             "Password",
           ],
-          ["Academy settings", "Days", "Timings", "Ratings", "GST settings"],
+          ["Academy settings", "Days", "Timings", "Ratings", "GST settings", "Salary rates", "WhatsApp settings"],
         ]
       : []),
   ];

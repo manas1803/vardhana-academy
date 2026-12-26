@@ -15,6 +15,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             storage::load_local,
             documents::export_documents,
+            documents::save_excel,
             members::delete_member,
             storage::save_local,
             messaging::messaging,

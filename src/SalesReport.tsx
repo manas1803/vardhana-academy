@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import PagedTable from "./PagedTable";
 import "./sales-report.css";
 
@@ -113,8 +113,8 @@ export default function SalesReport({today, academy, receipts, history, sales}: 
     </div>
     <h2>Collection breakdown</h2>
     <p>Includes GST and installments on their payment dates. Excludes cancelled receipts and unpaid balances.</p>
-    <PagedTable headers={["Period",...sources,"Total"]} rows={periods} cells={p=>[
-      label(p.id)+" – "+label(p.until), ...p.amounts.map(money), <strong>{money(sum(p.amounts))}</strong>
+    <PagedTable headers={["From","To",...sources,"Total"]} rows={periods} cells={p=>[
+      label(p.id), label(p.until), ...p.amounts.map(money), <strong>{money(sum(p.amounts))}</strong>
     ]}/>
   </div>;
 }

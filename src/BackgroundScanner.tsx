@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { ScanFeedback, type ScanResult } from "./CheckInStation";
 
 // Keyboard-wedge scanners type the membership code and finish with Enter.
@@ -31,7 +31,7 @@ function listen(enqueue: (scan: Scan) => void) {
     const dedicated = e.target instanceof HTMLInputElement && e.target.id === "scan";
     if (dedicated && e.target.value) return;
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return flush();
-    if (e.key === "Enter" && /^VA-\d+-\d+$/i.test(buffer)) {
+    if (e.key === "Enter" && /^VA-(?:ST|\d+)-\d+$/i.test(buffer)) {
       e.preventDefault();
       e.stopImmediatePropagation();
       const code = buffer;
@@ -40,7 +40,7 @@ function listen(enqueue: (scan: Scan) => void) {
       return;
     }
     if (e.key.length !== 1) return flush();
-    if (!/^V(?:A(?:-(?:\d+(?:-\d*)?)?)?)?$/i.test(buffer + e.key) || buffer.length >= 80) {
+    if (!/^V(?:A(?:-(?:S|(?:ST|\d+)(?:-\d*)?)?)?)?$/i.test(buffer + e.key) || buffer.length >= 80) {
       flush();
       if (!/^v$/i.test(e.key)) return;
     }

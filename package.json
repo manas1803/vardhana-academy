@@ -21,7 +21,8 @@
     "react-dom": "latest",
     "recharts": "^2.15.0",
     "typescript": "latest",
-    "vite": "latest"
+    "vite": "latest",
+    "write-excel-file": "^2.3.10"
   },
   "devDependencies": {
     "@tauri-apps/api": "^2.0.0",

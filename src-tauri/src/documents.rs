@@ -5,6 +5,20 @@ use std::{
 };
 use tauri::Manager;
 
+#[tauri::command]
+pub async fn save_excel(app: tauri::AppHandle, file_name: String, encoded: String) -> Result<String, String> {
+    let Some(stem) = file_name.strip_suffix(".xlsx") else { return Err("Invalid workbook".into()) };
+    if stem.is_empty() || stem.len()>160 || !stem.bytes().all(|c|c.is_ascii_alphanumeric() || c==b' ' || c==b'-') {
+        return Err("Invalid workbook name".into());
+    }
+    let bytes = STANDARD.decode(encoded).map_err(|e|e.to_string())?;
+    if !bytes.starts_with(b"PK\x03\x04") { return Err("Invalid workbook data".into()); }
+    let path = app.path().download_dir().map_err(|e|e.to_string())?.join(file_name);
+    let mut file = std::fs::File::create_new(&path).map_err(|e|e.to_string())?;
+    file.write_all(&bytes).map_err(|e|e.to_string())?;
+    Ok(path.display().to_string())
+}
+
 fn save_pair(
     root: &Path,
     names: &[String; 2],

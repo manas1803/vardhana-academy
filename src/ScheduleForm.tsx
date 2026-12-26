@@ -1,9 +1,9 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const separator = /\s*(?:[-–—]|\bto\b)\s*/i;
 
-function readDays(name: string) {
+export function readDays(name: string) {
   if (/^all days$/i.test(name.trim())) return weekdays;
   const range = name.split(separator);
   const index = (day: string) => weekdays.findIndex(w => w.toLowerCase() === day.trim().toLowerCase());

@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, clip, drawEllipsePath, endPath, pushGraphicsState, popGraphicsState } from "pdf-lib";
+import {paymentAmounts} from "./gst";
 import academyLogo from "./vardhana-light.jpg";
 type Row = Record<string,any>;
 export type Details = { company: Row; member: Row; receipt: Row; instructor: string };
@@ -140,12 +141,16 @@ export async function generatePair({company:c,member:m,receipt:r,instructor}:Det
     field("Start Date :",date(r.start),27,262,70,90);
     field("End Date :",date(r.end),27,283,70,90);
     field("Pay Mode :",Array.from(new Set(r.payments.map((p:Row)=>p.mode))).join(", "),27,302,70,105);
-    const amounts=[["Discount:",r.discount],["Tax:",r.tax],["Total:",r.total],["Paid Fees:",paid],["Balance:",due]] as const;
+    const split = paymentAmounts(paid,0,Number(r.rate || 0));
+    const amounts = [
+      ["Discount",r.discount], ["Subtotal",r.total-r.tax], ["GST ("+r.rate+"%)",r.tax],
+      ["Total incl. GST",r.total], ["Paid to date",paid], ["Paid before GST",split.subtotal],
+      ["GST in paid amount",split.tax], ["Balance due",due]
+    ] as const;
     amounts.forEach(([title,value],i)=>{
-      text(title,218,260+18*i,61,9.5,bold);
-      text(amount(value),289,260+18*i,70,9,regular,"right");
+      text(title,204,257+11*i,92,8.5,bold);
+      text(amount(value),298,257+11*i,66,8.5,regular,"right");
     });
-    text(amount(r.rate||0)+" %",253,278,43);
     field("InstructorID:",r.teacher,379,260,96,106);
     field("Instructor Name:",instructor,379,277,96,106);
     field("Days:",r.days,379,294,96,106);

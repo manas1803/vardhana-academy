@@ -8,7 +8,7 @@ Cross-platform offline-first desktop application for Windows and Linux.
 
 Administrators can use **Members** to manage an individual MID.
 
-- **Deactivate** blocks check-ins, new enrollments and reminders. History and balances remain available. Course dates continue to run.
+- **Deactivate** blocks check-ins, new enrollments and session alerts. History and balances remain available. Course dates continue to run.
 - **Reactivate** restores access under the existing course dates and remaining sessions. Use the inactive filter to find the member.
 - **Permanently delete** requires confirmation and the signed-in administrator's password. This removes linked local records including receipts, balances, attendance, converted enquiries and message logs. Other MIDs sharing the phone number are preserved. Existing backups, exported PDFs, original spreadsheets and delivered messages remain outside the deletion.
 
@@ -67,7 +67,7 @@ Build with npm run build, then run npm run preview -- --port 5188 --strictPort. 
 
 Set a 2D QR reader to USB HID keyboard mode with a single Enter suffix. In Attendance, choose **Scanner mode** and keep the app in the foreground. This mode accepts membership QR codes only. Use the regular Attendance screen for manual MIDs, backdated entries, camera scans or choosing between multiple eligible courses. Exit and sign out returns to login.
 
-A successful scan displays the first name, expiry date and sessions left. Every valid scan consumes one session, including immediate repeats of the same QR on any signed-in tab. Delete accidental check-ins from Attendance history to restore sessions. SMS delivery requires configured MSG91 service. The scanner does not capture input while another application is active.
+A successful scan displays the first name, expiry date and sessions left. Every valid scan consumes one session, including immediate repeats of the same QR on any signed-in tab. Delete accidental check-ins from Attendance history to restore sessions. The scanner does not capture input while another application is active.
 
 ## Workspace workflow
 
@@ -79,3 +79,21 @@ A successful scan displays the first name, expiry date and sessions left. Every 
 6. Instructor report shows current assignments and a separate attendance period. New visits keep their original instructor and slot after reassignment. Older visits without these fields use the receipt assignment available at upgrade or first edit.
 
 The smoke test uses an isolated browser profile and a simulated camera fed the receipt QR image. It does not test physical devices or send WhatsApp messages.
+
+## Staff visits, slot planning and Excel
+
+Use **Staff registration → Staff QR** to share a staff card. The same USB scanner, camera and attendance form accept both member and staff cards. Staff visits appear under **Staff attendance** and do not consume member sessions. Administrators can delete mistaken visits.
+
+**Slot overview** lists slots by scheduled headcount for the selected date, with optional instructor filtering. Attendance counts follow the slot recorded with each visit. Multiple check-ins by the same person in one slot count as one member present. Enrollment timing options show distinct assigned members with remaining sessions whose schedules overlap the selected days.
+
+**Export Excel** downloads all matching rows across pages, excluding buttons and photos. The Windows app writes workbooks to Downloads. Treat these files as private academy records.
+
+## Expenses and staff salaries
+
+Admins can open **Sales → Expenses**. **All expenses** counts actual payments by payment date. Choose **Add expense** to enter a non-salary payment. The category and search filters affect the history and Excel export. Summary cards always cover the full month.
+
+For payroll, choose **Staff salaries**, select the month, then choose **Pay by staff ID** or **Record payment** beside a staff member. Staff registration supplies the fixed monthly salary. Enter whole OT units and incentives for the entire month. The proposed payment equals fixed salary plus OT and incentive pay, less earlier installments. Enter a lower amount for a partial payment. Editing unit counts updates the breakdown for that staff member and month. Each installment retains its own payment amount.
+
+Administrators can change **Academy settings → Salary rates**. Defaults are ₹100 per OT unit and ₹200 per incentive. The first payment for a person and month saves the fixed salary and unit rates used. Changing defaults does not reprice months with recorded payments. Older salary records are treated as fixed pay with zero extra units.
+
+A March salary paid in April reduces March's salary balance and appears in April's spending. The ledger records payments only. It does not transfer funds or deduct expenses from the sales forecast. Edit or delete incorrect payments in the payment history.

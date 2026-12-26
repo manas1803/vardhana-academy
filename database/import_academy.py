@@ -30,20 +30,20 @@ if list(map(len,[en,profiles,balances,visits]))!=[2,179,7,18169]:raise ValueErro
 members={}
 teachers={}
 for i,r in sorted(visits,key=lambda x:x[1]['E']):
-    members[r['C']]=dict(id=r['C'],name=r['D'],sms='No')
+    members[r['C']]=dict(id=r['C'],name=r['D'])
     teachers[r['A']]=r['B']
 for i,r in balances:
-    members[r['B']]=dict(id=r['B'],name=r['C'],phone=phone(r['D']),sms='No')
+    members[r['B']]=dict(id=r['B'],name=r['C'],phone=phone(r['D']))
 for i,r in en:
-    members[r['A']]=dict(id=r['A'],name=r['B'],phone=phone(r['D']),sms='No')
+    members[r['A']]=dict(id=r['A'],name=r['B'],phone=phone(r['D']))
 for i,r in profiles:
-    members[r['A']]=dict(id=r['A'],name=r['B'],gender=r['C'],phone=phone(r['D']),sms='No',
+    members[r['A']]=dict(id=r['A'],name=r['B'],gender=r['C'],phone=phone(r['D']),
         snapshotEnd=day(r['E']),snapshotBalance=int(r['F']),snapshotStatus=r['G'])
 for m in members.values():add('Members',**m)
 for k,v in teachers.items():add('Staff',id=k,name=v,role='Instructor')
 for i,r in balances:
     add('BalanceHistory',id=str(i),mid=r['B'],sourceReceipt=r['A'],date=day(r['G']),paid=int(r['F']),executive=r['E'])
-add('Company',id='1',name='Vardhana Swimming Academy',gst=0)
+add('Company',id='1',name='Vardhana Swimming Academy',gst=5,inclusiveGst=True)
 for t,values in [('Days',['Tuesday – Sunday','Saturday & Sunday','All Days']),('Ratings',['Cold','Warm','Hot','Expected']),
                  ('Timings',[f'{h%12 or 12}:00 {"AM" if h<12 else "PM"} – {(h+1)%12 or 12}:00 {"AM" if h<11 else "PM"}' for h in range(6,20)])]:
     for j,v in enumerate(values,1):add(t,id=str(j),name=v)

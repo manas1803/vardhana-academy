@@ -1,0 +1,12 @@
+.expense-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.expense-tools label { margin-left: auto; }
+.academy .expense-tools select { width: auto; }
+.academy .expense-tools [aria-pressed="true"] { background: #123448; color: white; }
+.academy .expenses h2 { margin: 24px 0 0; }
+.expense-form button:disabled { opacity: .55; cursor: default; }
+@media print { .expense-tools button { display:none; } }

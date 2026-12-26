@@ -1,5 +1,20 @@
-﻿import { flushSync } from "react-dom";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isValidElement } from "react";
+import { FileSpreadsheet } from "lucide-react";
+import { flushSync } from "react-dom";
 import { useEffect, useState, type ReactNode } from "react";
+
+function exportValue(node: ReactNode): string | number {
+  if (typeof node === "number") return node;
+  if (typeof node === "string") {
+    if (/^₹[\d,.]+$/.test(node)) return Number(node.slice(1).replace(/,/g,""));
+    return node;
+  }
+  if (Array.isArray(node)) return node.map(exportValue).join("");
+  if (isValidElement<{children?: ReactNode}>(node) && node.type !== "button")
+    return exportValue(node.props.children);
+  return "";
+}
 
 function pageNumbers(current: number, total: number) {
   if (total <= 7) return Array.from({length: total}, (_, i) => i + 1);
@@ -32,13 +47,56 @@ export default function PagedTable<T extends {id?: string | number}>({
   const current = Math.min(page, Math.max(1, pages));
   if (current !== page) setPage(current);
   const start = (current - 1) * size;
+  const [saving,setSaving] = useState(false);
+  const [saved,setSaved] = useState("");
+  const columns = headers.map((title,i)=>({title,i}))
+    .filter(c=>!["","Actions","Photo","WhatsApp"].includes(c.title));
+  async function exportExcel() {
+    setSaving(true);
+    try {
+      const {default: writeExcel} = await import("write-excel-file");
+      const values = rows.map(row=>{
+        const fields = cells(row);
+        return columns.map(({i})=>exportValue(fields[i]));
+      });
+      const heading = document.querySelector("main h1")?.textContent || "Vardhana";
+      const workbook = await writeExcel([
+        columns.map(({title})=>({value:title,fontWeight:"bold" as const,backgroundColor:"#087F77",color:"#FFFFFF"})),
+        ...values.map(row=>row.map(value=>typeof value==="number" ? {type:Number,value} : {type:String,value}))
+      ], {
+        stickyRowsCount: 1,
+        columns: columns.map(({title},i)=>({width:values.reduce((w,row)=>
+          Math.max(w,Math.min(55,String(row[i]).length+3)),Math.max(12,title.length+4))}))
+      });
+      const fileName = heading.replace(/[^a-z0-9 -]/gi,"")+"-"+Date.now()+".xlsx";
+      if(isTauri()) {
+        const reader = new FileReader();
+        const encoded = await new Promise<string>((resolve,reject)=>{
+          reader.onload=()=>resolve(String(reader.result).split(",")[1]);
+          reader.onerror=reject;
+          reader.readAsDataURL(workbook);
+        });
+        setSaved(await invoke<string>("save_excel",{fileName,encoded}));
+      } else {
+        const link=document.createElement("a");
+        link.href=URL.createObjectURL(workbook);
+        link.download=fileName;
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      }
+    } catch { alert("Excel export failed. Please try again."); }
+    finally { setSaving(false); }
+  }
   return <div className="scroll">
+    <div className="export-tools">{saved && <span role="status">Saved to {saved}</span>}<button type="button" disabled={!rows.length || saving} onClick={exportExcel}
+      title="Export all matching rows across pages"><FileSpreadsheet size={16}/>{saving?"Preparing…":"Export Excel"}</button></div>
+    <div className="table-pan" tabIndex={0}>
     <table>
-      <thead><tr>{headers.map((h,i) => <th key={i}>{h}</th>)}</tr></thead>
+      <thead><tr>{headers.map((h,i) => <th key={i} data-action={!h||h==="Actions"}>{h || "Actions"}</th>)}</tr></thead>
       <tbody>{(printing ? rows : rows.slice(start,start + size)).map((row,i) =>
-        <tr key={row.id ?? i}>{cells(row).map((value,j) => <td key={j}>{value}</td>)}</tr>
+        <tr key={row.id ?? i}>{cells(row).map((value,j) => <td key={j} data-action={!headers[j]||headers[j]==="Actions"}>{value}</td>)}</tr>
       )}</tbody>
-    </table>
+    </table></div>
     {!rows.length && <p>No matching records.</p>}
     {pages > 1 && <nav className="pagination" aria-label="Table pages">
       {pageNumbers(current, pages).map((number, index) => number === null

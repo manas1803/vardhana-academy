@@ -22,14 +22,18 @@ pub(crate) async fn open(path: &std::path::Path) -> Result<SqliteConnection, Str
         1 | 2 => (),
         _ => return Err("Unsupported database version".into()),
     }
-    let legacy: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='welcome_message' AND sql LIKE '%waConsent%')"
-    ).fetch_one(&mut db).await.map_err(err)?;
     let mut tx = db.begin().await.map_err(err)?;
     if v == 1 {
         sqlx::raw_sql(include_str!("../../database/multiple_visits.sql"))
             .execute(&mut *tx).await.map_err(err)?;
     }
+    // Existing workspaces gain an empty expense ledger on first open.
+    sqlx::query("CREATE TABLE IF NOT EXISTS Expenses (
+        payload TEXT NOT NULL CHECK(json_valid(payload)),
+        id TEXT GENERATED ALWAYS AS (json_extract(payload,'$.id')) VIRTUAL UNIQUE NOT NULL,
+        paise INTEGER GENERATED ALWAYS AS (json_extract(payload,'$.paise')) VIRTUAL NOT NULL
+        CHECK(typeof(paise)='integer' AND paise>0)
+    )").execute(&mut *tx).await.map_err(err)?;
     let numeric_staff: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM Staff WHERE id <> '' AND id NOT GLOB '*[^0-9]*')"
     ).fetch_one(&mut *tx).await.map_err(err)?;
@@ -37,18 +41,23 @@ pub(crate) async fn open(path: &std::path::Path) -> Result<SqliteConnection, Str
         sqlx::raw_sql(include_str!("../../database/staff_ids.sql"))
             .execute(&mut *tx).await.map_err(err)?;
     }
-    if legacy {
-        sqlx::raw_sql("DROP TRIGGER IF EXISTS welcome_message; DROP TRIGGER IF EXISTS withdraw_permission; DROP VIEW IF EXISTS message_context; ")
-            .execute(&mut *tx).await.map_err(err)?;
-    }
-    let old_attendance: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='attendance_message' AND sql NOT LIKE '%smsRemaining%')"
+    let upgraded: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='session_milestone')"
     ).fetch_one(&mut *tx).await.map_err(err)?;
-    if old_attendance || v == 1 {
-        sqlx::raw_sql("DROP TRIGGER IF EXISTS attendance_message; DROP TRIGGER IF EXISTS withdraw_permission; DROP VIEW IF EXISTS message_context;")
+    if !upgraded {
+        // Old channel settings are not permission to enable new WhatsApp events.
+        sqlx::raw_sql("DROP TRIGGER IF EXISTS welcome_message;
+            DROP TRIGGER IF EXISTS attendance_message;
+            DROP TRIGGER IF EXISTS withdraw_permission;
+            DROP VIEW IF EXISTS message_context;
+            DROP TABLE IF EXISTS automatic_channels;")
             .execute(&mut *tx).await.map_err(err)?;
     }
     sqlx::raw_sql(include_str!("messaging.sql")).execute(&mut *tx).await.map_err(err)?;
+    if !upgraded {
+        sqlx::query("UPDATE outbox SET state='skipped',result='Previous messaging configuration retired' WHERE state IN ('sending','queued','retry','failed','unknown')")
+            .execute(&mut *tx).await.map_err(err)?;
+    }
     tx.commit().await.map_err(err)?;
     Ok(db)
 }
@@ -95,8 +104,10 @@ async fn read(db: &mut SqliteConnection) -> Result<Option<Value>, String> {
     load!("Enquiries");
     load!("Receipts");
     load!("Attendance");
+    load!("StaffAttendance");
     load!("Company");
     load!("Sales");
+    load!("Expenses");
     load!("Days");
     load!("Timings");
     load!("Ratings");
@@ -113,9 +124,9 @@ pub async fn save_local(
     changes: Value,
     expected: i64,
 ) -> Result<(), String> {
-    let attendance = changes.get("Attendance").is_some();
+    let notify = ["Attendance","Staff","Enquiries"].iter().any(|k|changes.get(*k).is_some());
     write(&mut open(&path(&app)?).await?, meta, changes, expected).await?;
-    if attendance {
+    if notify {
         crate::messaging::WAKE.notify_one();
     }
     Ok(())
@@ -164,8 +175,10 @@ async fn write(
     save!("Enquiries");
     save!("Receipts");
     save!("Attendance");
+    save!("StaffAttendance");
     save!("Company");
     save!("Sales");
+    save!("Expenses");
     save!("Days");
     save!("Timings");
     save!("Ratings");
@@ -183,7 +196,7 @@ mod tests {
     fn storage_roundtrip() {
         tauri::async_runtime::block_on(async {
             let mut db = open(std::path::Path::new(":memory:")).await.unwrap();
-            let rows = json!({"Members":[{"id":"1000","name":"Sample"}],"Staff":[{"id":"1"}],
+            let rows = json!({"Expenses":[{"id":"20","category":"Rent","date":"2026-04-01","paise":150050}],"Members":[{"id":"1000","name":"Sample"}],"Staff":[{"id":"1"}],"StaffAttendance":[{"id":"2","staffId":"ST100IN","code":"VA-ST-100"}],
                 "Courses":[{"id":"1"}],"Receipts":[{"id":"1","mid":"1000","course":"1","teacher":"1","payments":[{"paid":25}]}],
                 "Attendance":[{"id":"1","receipt":"1","teacher":"1","date":"2026-12-21","mid":"1000"}]});
             write(&mut db,json!({"version":1}),rows.clone(),-1).await.unwrap();
@@ -192,6 +205,10 @@ mod tests {
             let state = read(&mut db).await.unwrap().unwrap();
             assert_eq!(state["version"],1);
             assert_eq!(state["tables"]["Members"],rows["Members"]);
+            assert_eq!(state["tables"]["Expenses"],rows["Expenses"]);
+            assert!(write(&mut db,json!({"version":2}),json!({"Expenses":[{"id":"21","paise":-1}]}),1).await.is_err());
+            assert_eq!(read(&mut db).await.unwrap().unwrap()["tables"]["Expenses"],rows["Expenses"]);
+            assert_eq!(state["tables"]["StaffAttendance"],rows["StaffAttendance"]);
             let cents:i64=sqlx::query_scalar("SELECT paise FROM payments").fetch_one(&mut db).await.unwrap();
             assert_eq!(cents,2500);
         });

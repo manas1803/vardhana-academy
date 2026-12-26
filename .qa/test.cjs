@@ -1,4 +1,4 @@
-﻿const { chromium } = require("playwright-core");
+const { chromium } = require("playwright-core");
 (async () => {
   const b = await chromium.launch({ channel: "msedge", headless: true });
   try {
@@ -43,11 +43,12 @@
     };
     await click("GST settings");
     await checkGSTIN();
+    if(await p.getByLabel(/GST \(%\)/).inputValue() !== "5") throw Error("Expected 5% inclusive GST default");
     await fill("GST (%)", "12.5");
     await click("Save GST rate");
     await click("GST settings");
     if(await p.getByLabel(/GST \(%\)/).inputValue() !== "12.5") throw Error("GST rate not saved");
-    await fill("GST (%)", "0");
+    await fill("GST (%)", "5");
     await click("Save GST rate");
     await click("Instructor days");
     await click("New");
@@ -119,6 +120,7 @@
     await fill("Validity days", "60");
     await fill("Sessions", "20");
     await fill("Fees", "5000");
+    await fill("Max discount","500");
     await click("Save");
     await click("Staff registration");
     await click("New");
@@ -132,8 +134,79 @@
     await checkStaffId("ST100HO");
     await p.getByLabel("Designation").selectOption({label:"Instructor"});
     await fill("Name", "Coach");
+    await fill("Salary ₹","15000");
     await contact();
     await click("Save");
+    await p.locator("#staff-qr").waitFor();
+    await click("Expenses");
+    await click("Staff salaries");
+    await click("Pay by staff ID");
+    await fill("Staff ID","ST999IN");
+    if(await p.getByRole("button",{name:"Save payment"}).count()) throw Error("Unrecognized staff ID");
+    await fill("Staff ID","st100in");
+    for (const [label,value] of [["Staff name","Coach"],["Designation","Instructor"],["Fixed salary","15000"]]) {
+      const field=p.getByLabel(label).first();
+      if(await field.inputValue()!==value || await field.isEditable()) throw Error("Staff lookup "+label);
+    }
+    if(await p.getByLabel("Amount paid").inputValue()!=="15000") throw Error("Missing salary default");
+    await fill("OT units","2");
+    await fill("Incentives","3");
+    if(await p.getByLabel("Amount paid").inputValue()!=="15800") throw Error("Incorrect gross salary");
+    await fill("OT units","-1");
+    if(await p.getByRole("button",{name:"Save payment"}).isEnabled()) throw Error("Negative OT accepted");
+    await fill("OT units","2");
+    await fill("Amount paid","5000");
+    await click("Save payment");
+    await p.getByText("Partly paid",{exact:true}).waitFor();
+    await click("Salary rates");
+    if(await p.getByLabel("Rate per OT").inputValue()!=="100" ||
+      await p.getByLabel("Rate per incentive").inputValue()!=="200") throw Error("Wrong payroll defaults");
+    await fill("Rate per OT","125");
+    await fill("Rate per incentive","250");
+    await click("Save salary rates");
+    await click("Record payment");
+    await p.getByLabel(/OT units.*100/).waitFor();
+    await p.getByLabel(/Incentives.*200/).waitFor();
+    if(await p.getByLabel("Amount paid").inputValue()!=="10800") throw Error("Wrong remaining salary");
+    await fill("Amount paid","10800.01");
+    if(await p.getByRole("button",{name:"Save payment"}).isEnabled()) throw Error("Salary overpayment allowed");
+    await fill("Amount paid","10800");
+    await click("Save payment");
+    await p.getByRole("cell",{name:"Paid",exact:true}).waitFor();
+    await click("All expenses");
+    await click("Add expense");
+    await p.getByLabel("Expense category").selectOption("Pool chemicals");
+    await fill("Paid to","Pool supplies");
+    await fill("Amount paid","1200.50");
+    await click("Save payment");
+    await p.getByText("₹17,000.5",{exact:true}).waitFor();
+    const supplies = p.getByRole("row").filter({hasText:"Pool supplies"});
+    await supplies.getByRole("button",{name:"Edit"}).click();
+    await fill("Amount paid","1100");
+    await click("Save payment");
+    await p.getByText("₹16,900",{exact:true}).waitFor();
+    await p.reload();
+    await fill("User ID","AD100");
+    await fill("Password","testdemo");
+    await click("Sign in");
+    await click("Expenses");
+    await p.getByText("₹16,900",{exact:true}).waitFor();
+    await click("Salary rates");
+    if(await p.getByLabel("Rate per OT").inputValue()!=="125" ||
+      await p.getByLabel("Rate per incentive").inputValue()!=="250") throw Error("Rates did not persist");
+    await click("Expenses");
+    await p.getByLabel("Filter category").selectOption("Pool chemicals");
+    if(await p.locator("tbody tr").count()!==1) throw Error("Incorrect expense filter");
+    await supplies.getByRole("button",{name:"Delete"}).click();
+    await p.getByText("No matching records.").waitFor();
+    console.log("Salary payments, balance, limits, expense totals, edit, reload and deletion passed");
+    await click("Staff registration");
+    if(await p.getByText(/MSG91|Attendance SMS settings/).count()) throw Error("Unexpected SMS controls");
+    await p.keyboard.type("VA-ST-100");
+    await p.keyboard.press("Enter");
+    await p.getByText("Staff check-in successful").waitFor();
+    await click("Staff attendance");
+    await p.getByRole("cell",{name:"ST100IN"}).waitFor();
     await click("Enquiries");
     await click("Add enquiry");
     if (await p.getByLabel("Referral person").count()) throw Error("Unexpected referral person field");
@@ -143,6 +216,8 @@
     await choose("Rating");
     await fill("Next follow-up", "2026-01-01");
     await click("Save");
+    await p.waitForFunction(()=>window.draft && new URL(window.draft).searchParams.get("text").includes("enquiring"));
+    await p.evaluate(()=>window.draft=null);
     await click("Overview");
     await click("Follow up");
     await fill("Add follow-up note", "Ready to enroll");
@@ -166,6 +241,11 @@
     await choose("Days");
     await choose("Timing");
     await checkGSTIN();
+    await fill("Discount ₹", "500");
+    await p.getByText("Subtotal ₹4,285.71 · Included GST (5%) ₹214.29 · Total ₹4,500").waitFor();
+    await fill("Amount paid","3000");
+    await p.getByText(/Before GST ₹2,857.14.*Included GST \(5%\) ₹142.86.*Balance · ₹1,500/).waitFor();
+    await fill("Discount ₹", "0");
     await fill("Amount paid", "4000");
     await fill("Next payment", "2099-01-15");
     await click("Save enrollment & open WhatsApp Web");
@@ -198,6 +278,7 @@
       }
     };
     await checkPDFs(1);
+    await p.locator(".paper").filter({hasText:"Paid ₹4,000 · Before GST ₹3,809.52 · Included GST ₹190.48"}).waitFor();
     await p.evaluate(()=>window.fileSharing=false);
     console.log(await p.locator(".paper").innerText());
     const qrImage = await p
@@ -218,11 +299,16 @@
         return canvas.captureStream(10);
       };
     }, qrImage);
+    await click("GST settings");
+    await fill("GST (%)","0");
+    await click("Save GST rate");
     await click("Balance payment");
     await choose("Receipt");
     await checkGSTIN();
     await fill("Amount paid", "1000");
+    await p.getByText(/Included GST \(5%\) ₹47.62/).waitFor();
     await click("Record payment");
+    await p.locator(".paper").filter({hasText:"Paid ₹5,000 · Before GST ₹4,761.9 · Included GST ₹238.1"}).waitFor();
     await draft("Open WhatsApp Web", /^Welcome to Vardhana Academy$/);
     await p.locator(".paper").waitFor();
     await click("Members");
@@ -248,6 +334,17 @@
       await p.getByText(count+" walk-ins",{exact:true}).waitFor();
       await p.getByRole("button",{name:"Delete",exact:true}).first().click();
     };
+    await click("Slot overview");
+    if(!await p.locator("tbody tr").filter({hasText:"11:30"}).count()) await click("2");
+    const busySlot = await p.locator("tbody tr").filter({hasText:"11:30"}).first().locator("td").allTextContents();
+    if(busySlot[2]!=="1" || busySlot[3]!=="2") throw Error("Slot count "+busySlot);
+    const downloaded = p.waitForEvent("download");
+    await click("Export Excel");
+    await (await downloaded).saveAs(".qa/target/slot-test.xlsx");
+    const sheet = require("node:child_process").execFileSync("python", ["-c",
+      "import zipfile,xml.etree.ElementTree as E; z=zipfile.ZipFile('.qa/target/slot-test.xlsx'); print(len(E.fromstring(z.read('xl/worksheets/sheet1.xml')).findall('.//{*}row')))"]);
+    if(Number(sheet)<=9) throw Error("Export should include subsequent pages");
+    await click("Attendance");
     await removeVisit(2);
     await p.getByText("1 walk-in").waitFor();
     const attendancePage=p.locator(".attendance-page");
@@ -301,6 +398,8 @@
     await fill("User ID", "AD100");
     await fill("Password", "testdemo");
     await click("Sign in");
+    await click("GST settings");
+    if(await p.getByLabel(/GST \(%\)/).inputValue() !== "0") throw Error("Explicit zero rate lost on reload");
     await click("User registration");
     await click("New");
     await assertId("US102");
@@ -308,7 +407,7 @@
     await assertId("AD102");
     await click("Attendance");
     console.log(await p.locator("tbody").innerText());
-    await p.locator(".attendance-page tbody td:nth-child(4)").getByText("19",{exact:true}).waitFor();
+    await p.locator(".attendance-page tbody td:nth-child(7)").filter({hasText:/^19$/}).first().waitFor();
     await click("Overview");
     await p.getByRole("button", { name: /Attendance today.*1/ }).waitFor();
     await click("Members");
@@ -386,7 +485,7 @@
     await p.getByRole("status").filter({ hasText: backfill }).waitFor();
     if ((await visitDate.inputValue()) !== backfill)
       throw new Error("Attendance lost the selected backfill date");
-    await p.locator(".attendance-page tbody td:nth-child(4)").getByText("18",{exact:true}).waitFor();
+    await p.locator(".attendance-page tbody td:nth-child(7)").filter({hasText:/^18$/}).first().waitFor();
     console.log("Six-tab checks passed");
     await click("Validity extension");
     await choose("Receipt");
@@ -430,7 +529,7 @@
     nearExpiry.setDate(nearExpiry.getDate()+57);
     await p.clock.setFixedTime(nearExpiry);
     await click("Overview");
-    if (await p.getByText("WhatsApp reminder").count()) throw Error("Countdown must be SMS only");
+    if (await p.getByText("WhatsApp reminder").count()) throw Error("Unexpected reminder");
     await p.getByRole("row").filter({hasText:"Swimmer"}).getByRole("button",{name:"Renew",exact:true}).click();
     await fill("Amount paid","5000");
     await click("Submit Enrollment");
@@ -458,7 +557,7 @@
     if(!exported.pair.copy || exported.pair.names.length!==2 || !exported.pair.pdf.every(Boolean) ||
        new URL(exported.url).searchParams.get("text")!=="Welcome to Vardhana Academy")
       throw Error("Failed desktop PDF copy and WhatsApp fallback");
-    console.log("Manual WhatsApp drafts, default sharing, QR export and SMS-only renewal passed");
+    console.log("Manual WhatsApp drafts, default sharing, QR export and renewal passed");
     await p.reload();
     const signIn=async id=>{
       await fill("User ID",id);
@@ -468,13 +567,13 @@
     };
     const checkTabs = async admin => {
       const expected = {
-        Workspace: ["Overview", "Enquiries", "Members", "Attendance", "Instructor report"],
+        Workspace: ["Overview", "Enquiries", "Members", "Attendance", "Staff attendance", "Slot overview", "Instructor report"],
         Payments: ["Receipts", "Balance payment", "Cancelled receipts", ...(admin ? ["Validity extension"] : [])],
-        Sales: admin ? ["Daily sales", "Sales report", "Sales services"] : ["Daily sales"],
+        Sales: admin ? ["Daily sales", "Sales report", "Sales services", "Expenses"] : ["Daily sales"],
       };
       if (admin) {
         expected.Administration = ["Company profile", "Add Course Name", "Staff registration", "User registration", "Change password"];
-        expected["Academy settings"] = ["Instructor days", "Instructor timings", "Ratings", "GST settings"];
+        expected["Academy settings"] = ["Instructor days", "Instructor timings", "Ratings", "GST settings", "Salary rates", "WhatsApp settings"];
       }
       const actual = await p.locator("aside small").evaluateAll(labels =>
         Object.fromEntries(labels.map(label => [label.textContent,

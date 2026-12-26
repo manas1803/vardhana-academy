@@ -126,8 +126,8 @@ mod tests {
                 INSERT INTO BalanceHistory(payload) VALUES('{"id":"10","mid":"100","paid":500}');
                 INSERT INTO sources VALUES('AttendenceDetails.xlsx','test','{}',2);
                 INSERT INTO source_rows VALUES('AttendenceDetails.xlsx',2,'{"C":"100"}'),('AttendenceDetails.xlsx',3,'{"C":"101"}');
-                INSERT INTO automatic_channels VALUES('SMS');
-                INSERT INTO outbox(kind,channel,receipt,phone,event) VALUES('attendance','SMS','8','+919999999999','11');
+                INSERT INTO automatic_channels VALUES('WhatsApp');
+                INSERT INTO outbox(kind,channel,receipt,phone,event) VALUES('low','WhatsApp','8','+919999999999','11');
                 UPDATE Members SET payload=json_set(payload,'$.inactive',1) WHERE id='100';
             "#).execute(&mut db).await.unwrap();
             let state: String = sqlx::query_scalar("SELECT state FROM outbox")

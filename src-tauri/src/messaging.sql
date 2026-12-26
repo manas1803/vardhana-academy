@@ -21,51 +21,67 @@ CREATE TRIGGER IF NOT EXISTS inactive_visit BEFORE INSERT ON Attendance
 WHEN NOT EXISTS(SELECT 1 FROM Attendance WHERE id=NEW.id)
  AND EXISTS(SELECT 1 FROM Members WHERE id=NEW.mid AND json_extract(payload,'$.inactive'))
 BEGIN SELECT RAISE(ABORT,'Member deactivated'); END;
--- A fresh installation has no enabled channels. Manual events never become paid jobs.
-CREATE TABLE IF NOT EXISTS automatic_channels(channel TEXT PRIMARY KEY CHECK(channel IN ('WhatsApp','SMS')));
+
+CREATE TABLE IF NOT EXISTS StaffAttendance (
+ payload TEXT NOT NULL CHECK(json_valid(payload)),
+ id TEXT GENERATED ALWAYS AS (json_extract(payload,'$.id')) VIRTUAL UNIQUE NOT NULL
+);
+CREATE TABLE IF NOT EXISTS automatic_channels(channel TEXT PRIMARY KEY CHECK(channel='WhatsApp'));
 CREATE TRIGGER IF NOT EXISTS only_automatic_messages BEFORE INSERT ON outbox
 WHEN NOT EXISTS (SELECT 1 FROM automatic_channels WHERE channel=NEW.channel)
-BEGIN
- SELECT RAISE(IGNORE);
-END;
-CREATE TRIGGER IF NOT EXISTS welcome_message AFTER INSERT ON Receipts
+BEGIN SELECT RAISE(IGNORE); END;
+
+-- Staff IDs can change suffix on a designation change. The numeric portion is permanent.
+CREATE TRIGGER IF NOT EXISTS staff_card AFTER INSERT ON Staff
+WHEN NEW.id GLOB 'ST[0-9]*' AND length(NEW.phone)=13 AND NEW.phone GLOB '+91*'
+ AND substr(NEW.phone,4) NOT GLOB '*[^0-9]*' AND json_extract(NEW.payload,'$.newCard')=1
 BEGIN
  INSERT OR IGNORE INTO outbox(kind,channel,receipt,phone,event)
- SELECT CASE WHEN EXISTS(SELECT 1 FROM Receipts r WHERE r.mid=NEW.mid AND r.course=NEW.course
-   AND r.id<>NEW.id AND NOT coalesce(json_extract(r.payload,'$.cancel'),0)) THEN 'renewal' ELSE 'welcome' END,
- 'WhatsApp',NEW.id,m.phone,NEW.id FROM Members m
- WHERE m.id=NEW.mid AND length(m.phone)=13 AND m.phone GLOB '+91*' AND substr(m.phone,4) NOT GLOB '*[^0-9]*'
- AND NEW.end>=date('now','+330 minutes');
+ VALUES('staff','WhatsApp','ST:'||substr(NEW.id,3,length(NEW.id)-4),NEW.phone,'staff');
 END;
-CREATE TRIGGER IF NOT EXISTS attendance_message AFTER INSERT ON Attendance
-WHEN NEW.receipt IS NOT NULL AND json_extract(NEW.payload,'$.smsRemaining') IS NOT NULL
+CREATE TRIGGER IF NOT EXISTS enquiry_ack AFTER INSERT ON Enquiries
+WHEN length(NEW.phone)=13 AND NEW.phone GLOB '+91*' AND substr(NEW.phone,4) NOT GLOB '*[^0-9]*'
+ AND json_extract(NEW.payload,'$.acknowledge')=1
+BEGIN
+ INSERT OR IGNORE INTO outbox(kind,channel,receipt,phone,event)
+ VALUES('enquiry','WhatsApp','EN:'||NEW.id,NEW.phone,NEW.id);
+END;
+CREATE TRIGGER IF NOT EXISTS session_milestone AFTER INSERT ON Attendance
+WHEN NEW.receipt IS NOT NULL AND json_extract(NEW.payload,'$.sessionsLeft') BETWEEN 0 AND 4
  AND json_extract(NEW.payload,'$.sourceCourse') IS NULL
 BEGIN
  INSERT OR IGNORE INTO outbox(kind,channel,receipt,phone,event)
- SELECT 'attendance','SMS',NEW.receipt,m.phone,NEW.id FROM Members m
- WHERE m.id=NEW.mid AND length(m.phone)=13 AND m.phone GLOB '+91*'
- AND substr(m.phone,4) NOT GLOB '*[^0-9]*';
+ SELECT CASE WHEN json_extract(NEW.payload,'$.sessionsLeft')=0 THEN 'finished' ELSE 'low' END,
+ 'WhatsApp',NEW.receipt,m.phone,'milestone' FROM Members m JOIN Receipts r ON r.mid=m.id
+ WHERE m.id=NEW.mid AND r.id=NEW.receipt AND length(m.phone)=13 AND m.phone GLOB '+91*'
+ AND substr(m.phone,4) NOT GLOB '*[^0-9]*'
+ AND (json_extract(NEW.payload,'$.sessionsLeft') IN (0,4)
+      OR json_extract(NEW.payload,'$.sessionsLeft')=r.sessions-1);
 END;
 CREATE TRIGGER IF NOT EXISTS withdraw_permission AFTER UPDATE ON Members
 BEGIN
- UPDATE outbox SET state='skipped',result='Contact or permission changed'
+ UPDATE outbox SET state='skipped',result='Contact changed'
  WHERE state IN ('queued','retry','failed') AND receipt IN (SELECT id FROM Receipts WHERE mid=NEW.id)
- AND (phone IS NOT NEW.phone OR (kind='reminder' AND phone IS NOT json_extract(NEW.payload,'$.smsConsent')));
+ AND phone IS NOT NEW.phone;
 END;
 CREATE VIEW IF NOT EXISTS message_context AS
- SELECT o.id,o.channel,o.kind,o.phone,o.event,o.attempts,o.receipt,r.mid,m.name,c.name AS course,
- r.start,r.end,json_extract(r.payload,'$.slot') AS slot,r.sessions,
- coalesce((SELECT json_extract(a.payload,'$.smsRemaining') FROM Attendance a
-           WHERE o.kind='attendance' AND a.id=o.event AND a.receipt=r.id),
-          r.sessions-(SELECT count(*) FROM Attendance a WHERE a.receipt=r.id)) AS remaining,
- CAST(julianday(r.end)-julianday(date('now','+330 minutes')) AS INTEGER) AS days,
- CASE WHEN o.kind='expired' OR (o.kind='reminder' AND o.channel<>'SMS') THEN 'WhatsApp reminders disabled'
- WHEN m.phone IS NOT o.phone OR (o.kind='reminder' AND o.phone IS NOT json_extract(m.payload,'$.smsConsent'))
- THEN 'Contact or permission changed'
- WHEN json_extract(r.payload,'$.cancel') THEN 'Cancelled enrollment'
- WHEN o.kind='attendance' AND NOT EXISTS(SELECT 1 FROM Attendance a WHERE a.id=o.event AND a.receipt=o.receipt) THEN 'Removed attendance'
- WHEN o.kind IN ('welcome','renewal') AND r.end<date('now','+330 minutes') THEN 'Enrollment ended'
- WHEN o.kind IN ('reminder','expired') AND (o.event<>r.end||':'||date('now','+330 minutes') OR EXISTS(
- SELECT 1 FROM Receipts n WHERE n.mid=r.mid AND n.course=r.course AND n.end>r.end AND NOT coalesce(json_extract(n.payload,'$.cancel'),0)))
- THEN 'Reminder outdated' END AS skip
- FROM outbox o JOIN Receipts r ON r.id=o.receipt JOIN Members m ON m.id=r.mid JOIN Courses c ON c.id=r.course;
+ WITH jobs AS (
+ SELECT o.id,o.kind,o.phone,o.attempts,o.receipt,r.mid,m.name,c.name AS course,
+ r.sessions-(SELECT count(*) FROM Attendance a WHERE a.receipt=r.id) AS remaining,
+ CASE WHEN m.phone IS NOT o.phone OR json_extract(m.payload,'$.inactive') THEN 'Member or contact changed'
+ WHEN json_extract(r.payload,'$.cancel') THEN 'Cancelled enrollment' END AS invalid
+ FROM outbox o JOIN Receipts r ON r.id=o.receipt JOIN Members m ON m.id=r.mid
+ JOIN Courses c ON c.id=r.course WHERE o.kind IN ('low','finished') AND o.state IN ('queued','sending','retry'))
+ SELECT id,kind,phone,attempts,receipt,mid,name,course,remaining,
+ CASE WHEN invalid IS NOT NULL THEN invalid
+ WHEN kind='low' AND remaining NOT BETWEEN 1 AND 4 THEN 'Low session alert outdated'
+ WHEN kind='finished' AND remaining<>0 THEN 'Sessions restored' END AS skip
+ FROM jobs
+ UNION ALL
+ SELECT o.id,o.kind,o.phone,o.attempts,o.receipt,s.id,s.name,NULL,NULL,
+ CASE WHEN s.phone IS NOT o.phone THEN 'Staff contact changed' END
+ FROM outbox o JOIN Staff s ON o.receipt='ST:'||substr(s.id,3,length(s.id)-4) WHERE o.kind='staff'
+ UNION ALL
+ SELECT o.id,o.kind,o.phone,o.attempts,o.receipt,NULL,e.name,NULL,NULL,
+ CASE WHEN e.phone IS NOT o.phone THEN 'Enquiry contact changed' END
+ FROM outbox o JOIN Enquiries e ON e.id=o.event WHERE o.kind='enquiry';

@@ -1,8 +1,8 @@
-﻿# Vardhana Academy • WhatsApp and SMS
+# Vardhana Academy • WhatsApp
 
 ## Free mode (default)
 
-No provider setup is needed for manual WhatsApp messages. Sign in to WhatsApp on your computer or in your browser. Attendance uses SMS only and needs separate setup. Manual events never enter the automatic queue.
+No provider setup is needed for manual WhatsApp messages. Sign in to WhatsApp on your computer or in your browser. Manual events never enter the automatic queue.
 
 1. Open **Members → Add member** or **Enquiries → Convert**. Enter the member’s WhatsApp number. The app uses it by default. Record any required WhatsApp permission separately.
 2. Complete the course, instructor, schedule and payment fields. Choose **Save enrollment & open WhatsApp Web** to prepare a draft or **Save member and enroll** to open the receipt only. A member-only save issues an MID and defers the QR card until enrollment.
@@ -11,45 +11,33 @@ No provider setup is needed for manual WhatsApp messages. Sign in to WhatsApp on
 
 **Save both PDFs** creates a new Vardhana documents folder in Downloads. You can also download individual files by selecting their names. Filenames include the member name and generation time in India. Examples include `Example Member 2839(19-12-2026_04-32-PM).pdf` and `Example Member _MemberCard_19-12-2026_04-32-PM.pdf`.
 
-Opening a draft does not confirm delivery. Keep documents private and check the recipient. Company profile values override the sample academy logo, contact details and rules. The optional paid template flow below still sends a QR image separately from manual PDF sharing.
+Opening a draft does not confirm delivery. Keep documents private and check the recipient. Company profile values override the sample academy logo, contact details and rules.
 
-## Optional paid automation on Windows
+## Manual delivery
 
-1. In the desktop app, sign in as an administrator and open **Attendance → Attendance SMS settings**.
-2. Enter the MSG91 auth key and approved attendance flow template ID. Use the four variables below. Keep credentials out of chat and source files.
-3. Choose **Save and enable automatic SMS**. This enables paid attendance texts for all new check-ins with a valid member phone, including repeat visits and backdated entries. Confirm permission to send service updates before enabling. Daily renewal reminders are separate.
-4. Keep the desktop app open with internet access. Check the status after a visit. Accepted means MSG91 acknowledged the request. Verify delivery in the provider dashboard.
+- After staff registration, choose **Open WhatsApp** on the staff card. Paste the copied QR image or download and attach it. Existing staff can use **Staff registration → Staff QR**.
+- Saving a new enquiry opens an acknowledgement draft. Use **Enquiries → WhatsApp** to reopen it.
+- In **Attendance**, choose **Low sessions** or **Completed** on the corresponding visit while that balance is current.
+- Check the recipient and attachments before sending. Manual drafts require a person to press Send.
 
-## WhatsApp templates
+## Automatic WhatsApp delivery
 
-### academy_welcome • image header
+The Windows app uses the Meta WhatsApp Cloud API. Sign in as admin and open **Academy settings → WhatsApp settings**. Select automatic mode. Enter the business phone number ID, access token, Graph API version, language code and four approved template names. The language and ordered parameters must match the approved templates. Use a dedicated token and keep it out of source control and chat. The app encrypts it for the current Windows account.
 
-Welcome to Vardhana Swimming Academy, {{1}}. Your member ID is {{2}}. Your course is {{3}}, from {{4}} to {{5}}, with {{6}} sessions at {{7}}. Please present the attached QR code at each visit.
+| Default template | Header | Body parameters in order | Trigger |
+|---|---|---|---|
+| academy_staff | Image of staff QR | Name, staff ID | First staff registration |
+| academy_enquiry | None | Name | First enquiry save |
+| academy_low | None | Name, MID, course, sessions left | First drop to four, or first visit on a shorter pack with sessions left |
+| academy_finished | None | Name, MID, course | Last session used |
 
-### academy_renewal • image header
+Example template bodies for approval
 
-Hello {{1}}, your enrollment has been renewed. Member ID {{2}}. Course {{3}} runs from {{4}} to {{5}}, with {{6}} sessions at {{7}}. Use the new QR code for this enrollment.
+- **Staff** — Welcome to Vardhana Swimming Academy, {{1}}. Your staff ID is {{2}}. Scan the attached QR when you arrive.
+- **Enquiry** — Hello {{1}}, thank you for enquiring about swimming classes at Vardhana Swimming Academy. Reply here with any questions.
+- **Low sessions** — Hello {{1}}, your membership {{2}} for {{3}} at Vardhana Swimming Academy has {{4}} sessions left.
+- **Completed** — Hello {{1}}, you have completed the sessions for membership {{2}}, course {{3}}, at Vardhana Swimming Academy.
 
-The image is generated locally and uploaded to Meta for the specific receipt. The QR encodes VA-MID-RECEIPT. A member-only save has no enrollment to scan. A subsequent receipt for the same member and course uses the renewal template.
+Confirm permission to contact recipients before enabling. Test in an isolated workspace with a permitted number first. Saving automatic mode enables live delivery for all new qualifying records with valid Indian numbers. Provider charges may apply. Existing records are not messaged retroactively. Staff QR codes use the permanent numeric part of the ID even if the designation changes. Each member milestone is unique per receipt. Backdated attendance also counts. An alert that no longer matches the balance is skipped before dispatch. Deleting attendance cannot recall an already sent message.
 
-## MSG91 templates
-
-Use the following example wording when registering the templates, adapting it to match your approved content. The app supplies only template IDs and variables.
-
-**Attendance**
-
-Vardhana Academy recorded attendance for MID ##VAR1##. Days until expiry: ##VAR2##. Valid through ##VAR3##. Remaining sessions: ##VAR4##.
-
-**Reminder**
-
-Vardhana Academy reminder for MID ##VAR1##. Days until expiry: ##VAR2##. Your course is valid through ##VAR3##.
-
-Use VAR1, VAR2, VAR3 and VAR4 as the MSG91 recipient field names. Dates are YYYY-MM-DD. The end date is the last valid day and shows zero days until expiry. On a reminder date, both a reminder and an attendance SMS can be due.
-
-## Delivery and privacy
-
-- The member SMS checkbox applies only to daily reminders. Changing the number clears reminder permission. WhatsApp enrollment sharing requires no checkbox.
-- The queue checks every 20 seconds while the app is running. SMS reminders run from 9 am IST every day from the start date through the last valid day (zero days remaining). Each eligible enrollment can incur one reminder charge per day. No WhatsApp countdown or expiry message is sent. Later enrollments for the same course suppress earlier expiry reminders. Missed dates are not replayed.
-- Connection failures and rate limits retry with increasing delays, up to 12 attempts. Obsolete events are skipped. A timeout after submission can produce an unknown status. Check the provider dashboard for unknown outcomes. Accepted is a provider acknowledgment. The local app does not receive delivery or read webhooks.
-- Only future enrollments and check-ins create those messages. Historical attendance imports do not notify members. Manual WhatsApp text sharing is separate and still requires a person to send it.
-- Provider references include [Meta image upload](https://www.postman.com/meta/whatsapp-business-platform/request/q3rsuse/upload-image), [Meta media templates](https://www.postman.com/meta/whatsapp-business-platform/request/2qbotrb/send-message-template-media), and [MSG91 SMS flow](https://docs.msg91.com/sms/send-sms).
+Keep the app open with internet access. **WhatsApp settings** shows the latest 200 queue entries. Accepted means Meta acknowledged the request. Check provider delivery before retrying an unknown outcome. Returning to manual mode skips queued and retrying messages. Member enrollment PDF sharing stays manual in both modes.
