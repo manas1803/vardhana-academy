@@ -1,3 +1,4 @@
+mod receipts;
 mod backups;
 mod storage;
 mod documents;
@@ -19,6 +20,7 @@ pub fn run() {
             documents::export_documents,
             documents::save_excel,
             members::delete_member,
+            receipts::adjust_receipt,
             storage::save_local,
             messaging::messaging,
             messaging::save_qr

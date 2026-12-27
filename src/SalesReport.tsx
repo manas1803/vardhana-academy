@@ -40,7 +40,7 @@ export default function SalesReport(props: Props) {
     payments.push({date:record.date,paise,source,executive:record.executive?.trim() || "Unassigned"});
   }
   for(const receipt of receipts) {
-    if(!receipt.cancel) for(const payment of receipt.payments || []) add(payment,payment.paid,0);
+    if(!receipt.voided && (!receipt.cancel || receipt.cancellation || receipt.refund)) for(const payment of receipt.payments || []) add(payment,payment.paid,0);
   }
   for(const payment of history) add(payment,payment.paid,1);
   for(const sale of sales) add(sale,sale.total,2);
@@ -49,12 +49,12 @@ export default function SalesReport(props: Props) {
       <button aria-pressed={!forecast} onClick={()=>showForecast(false)}>Academy overview</button>
       <button aria-pressed={forecast} onClick={()=>showForecast(true)}>Trends &amp; forecast</button>
     </nav>
-    {forecast ? <Forecast today={today} academy={academy} payments={payments}/> :
+    {forecast ? <Forecast today={today} academy={academy} payments={payments} receipts={receipts}/> :
       <ReportOverview {...props} payments={payments}/>}
   </div>;
 }
 
-function Forecast({today,academy,payments}:{today:string;academy:string;payments:Collection[]}) {
+function Forecast({today,academy,payments,receipts}:{receipts:Row[];today:string;academy:string;payments:Collection[]}) {
   const [days, setDays] = useState(30);
   const [selected, setEnd] = useState(today);
   const end = selected && selected <= today ? selected : today;
@@ -75,6 +75,7 @@ function Forecast({today,academy,payments}:{today:string;academy:string;payments
   const total = sum(totals);
   const count = sum(periods.map(p=>p.count));
   const peak = Math.max(1,...periods.map(p=>sum(p.amounts)));
+  const refunds=sum(receipts.filter(r=>r.refund && r.refund.date>=start && r.refund.date<=end).map(r=>r.refund.paise));
   const projection = total * 30 / days;
   return <div>
     <div className="sales-controls">
@@ -96,6 +97,7 @@ function Forecast({today,academy,payments}:{today:string;academy:string;payments
       <div>Daily average<b>{money(total/days)}</b></div>
       <div>Next 30 days · projected<b>{count ? money(projection) : "—"}</b></div>
     </div>
+    <p>Refunds {money(refunds)} &middot; Net collections {money(total-refunds)}. The forecast projects gross collections before refunds.</p>
     {!count && <p role="status">No payments in this period. Choose a longer period or an earlier end date to see a projection.</p>}
     <div className="sales-charts">
       <article>
@@ -137,7 +139,7 @@ function Forecast({today,academy,payments}:{today:string;academy:string;payments
       </article>
     </div>
     <h2>Collection breakdown</h2>
-    <p>Includes GST and installments on their payment dates. Excludes cancelled receipts and unpaid balances.</p>
+    <p>Includes GST and installments on their payment dates. Keeps payments after membership cancellation. Excludes voids, legacy cancellations and unpaid balances.</p>
     <PagedTable headers={["From","To",...sources,"Total"]} rows={periods} cells={p=>[
       label(p.id), label(p.until), ...p.amounts.map(money), <strong>{money(sum(p.amounts))}</strong>
     ]}/>

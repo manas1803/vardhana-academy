@@ -366,7 +366,7 @@ export default function App() {
   const remaining = (r: Row) => r.sessions - visits(r).length;
   const status = (r: Row) =>
     r.cancel
-      ? "Cancelled"
+      ? r.voided?"Voided":r.refund?"Refunded":"Cancelled"
       : inactiveIds.has(r.mid) ? "Member inactive"
       : remaining(r) <= 0 || today > r.end
         ? "Deactive"
@@ -374,7 +374,10 @@ export default function App() {
           ? "Scheduled"
           : "Active";
   const receipts = rows("Receipts").filter((r) => !r.cancel);
-  const due = (r: Row) => round(r.total - sum(r.payments, "paid"));
+  // Keep historical cash and visits for cancellations and refunds. Legacy cancellations stay excluded.
+  const ledger = rows("Receipts").filter(r=>!r.cancel || (!r.voided && (r.cancellation || r.refund)));
+  const closedMembers = new Set(ledger.filter(r=>r.cancel).map(r=>r.mid));
+  const due = (r: Row) => r.cancel ? 0 : round(r.total - sum(r.payments, "paid"));
   const pending = receipts.filter((r) => due(r) > 0);
   const person = (r: Row) => find("Members", r.mid) || r.member;
   const label = (r: Row) =>
@@ -1080,6 +1083,35 @@ export default function App() {
   function permittedPhone(m:Row) {
     return !m.inactive && m.phone && /^\+91\d{10}$/.test(m.phone) ? m.phone : "";
   }
+  const actions:Record<string,string>={cancellation:"Cancel membership",refund:"Refund payment",voided:"Void incorrect receipt"};
+  const paidPaise=(r:Row)=>r.payments.reduce((n:number,p:Row)=>n+Math.round(Number(p.paid)*100),0);
+  function adjustmentButtons(r:Row){
+    if(!admin||r.refund||r.voided||(r.cancel&&!r.cancellation))return null;
+    const start=(action:string)=>go(page,"adjust",{action,receipt:r.id,method:"Cash"});
+    return <>
+      {!r.cancel&&btn(actions.cancellation,()=>start("cancellation"))}
+      {paidPaise(r)>0&&btn(actions.refund,()=>start("refund"))}
+      {btn(actions.voided,()=>start("voided"))}
+    </>;
+  }
+  async function adjust(r:Row,password:string){
+    if(!admin||!user||busy||!password||!f.reason?.trim())return;
+    const request={id:r.id,action:f.action,method:f.method,reason:f.reason.trim(),paise:paidPaise(r)};
+    S(true);
+    try{
+      if(isTauri()){
+        const updated=await invoke<Row>("adjust_receipt",{uid,password,expected:data.version,request});
+        setDB({...data,version:data.version+1,tables:{...data.tables,Receipts:put("Receipts",updated)}});
+        go("Cancelled receipts");
+      }else{
+        if(await digest(password,user.salt)!==user.hash)throw Error("Incorrect administrator password.");
+        const event={uid,by:user.login,date:today,at:new Date().toLocaleString(),reason:request.reason,
+          ...(request.action==="refund"?{method:request.method,paise:request.paise}:{})};
+        await commit({Receipts:put("Receipts",{...r,cancel:true,[request.action]:event})},()=>go("Cancelled receipts"));
+      }
+    }catch(e){alert(String(e))}
+    finally{S(false)}
+  }
   function ticket(r: Row) {
     const m = person(r);
     const paid = sum(r.payments,"paid");
@@ -1105,7 +1137,8 @@ export default function App() {
           .filter(Boolean).join(" · ");
       }),
       due(r) ? "Next payment " + (r.next || "—") : "",
-      "Card ID " + qr(r),
+      ...(r.cancel?[status(r),...Object.keys(actions).filter(k=>r[k]).map(k=>
+        [actions[k],r[k].at,r[k].by,k==="refund"?money(r[k].paise/100)+" "+r[k].method:"",r[k].reason].filter(Boolean).join(" - "))]:["Card ID "+qr(r)]),
     ].join("\n");
     return (
       <>
@@ -1124,7 +1157,7 @@ export default function App() {
               <br />
               #MID {m.id}
             </strong>
-            <QRCodeSVG value={qr(r)} marginSize={4} size={152} />
+            {!r.cancel&&<QRCodeSVG value={qr(r)} marginSize={4} size={152} />}
           </div>
           <p style={{ whiteSpace: "pre-line" }}>{message}</p>
           {company.terms
@@ -1135,7 +1168,7 @@ export default function App() {
               <div key={i}>{s}</div>
             ))}
         </div>
-        {btn("Print receipt & QR card", () => window.print(), true)}
+        {btn(r.cancel?"Print record":"Print receipt & QR card", () => window.print(), true)}
 
         {btn("All receipts", () => go("Receipts"))}
         {status(r) === "Active" &&
@@ -1219,7 +1252,7 @@ export default function App() {
       if (!station && !notify) { A(date); B(date); Q(""); }
     }, {}, ()=>fail("Could not save attendance. Ask reception to reopen the app."));
   }
-  const receiptIndex = new Map(receipts.map(r => [r.id, r]));
+  const receiptIndex = new Map(ledger.map(r => [r.id, r]));
   const validVisits = rows("Attendance").filter(a =>
     a.receipt ? receiptIndex.has(a.receipt) : !!a.sourceCourse);
   const active = receipts.filter((r) => status(r) === "Active");
@@ -1408,6 +1441,29 @@ export default function App() {
     );
   }
   function screen(): ReactNode {
+    if(mode==="adjust" && admin && selected){
+      const r=selected, refund=f.action==="refund", voiding=f.action==="voided";
+      return <form className="receipt-adjust" onSubmit={e=>{
+        e.preventDefault();
+        const input=e.currentTarget.elements.namedItem("approval") as HTMLInputElement;
+        const password=input.value; input.value="";
+        void adjust(r,password);
+      }}>
+        <h2>{actions[f.action]}</h2>
+        <strong>#{r.id} &middot; {person(r).name} &middot; {r.name}</strong>
+        <p>Package {money(r.total)} &middot; Paid {money(paidPaise(r)/100)} &middot; {visits(r).length} check-ins</p>
+        <p className="adjust-impact">{refund?
+          "Record a full refund of "+money(paidPaise(r)/100)+" today. This closes the membership and clears outstanding fees. Return the money separately. The app only records the refund.":
+          voiding?"Use only for an entry made in error. This excludes payments and visits from reports and stops access. No refund is recorded.":
+          "Stop access under this receipt and close its outstanding balance. Payments and prior visits remain in history. No money is refunded."}</p>
+        {refund&&field("method","Refund method",["Cash","UPI","Card","Bank transfer"])}
+        {field("reason","Reason","area",false,{maxLength:500})}
+        <label>Administrator password<input name="approval" type="password" required autoComplete="off"/></label>
+        {refund&&<label className="refund-confirm"><input type="checkbox" required/> I have returned the full amount of {money(paidPaise(r)/100)}.</label>}
+        <button className="danger" disabled={busy||!f.reason?.trim()} type="submit">{refund?"Record full refund":voiding?"Confirm void":"Confirm cancellation"}</button>
+        {btn("Go back",()=>go(page))}
+      </form>
+    }
     if (page === "Instructor report" || page === "Slot overview") {
       const report = page==="Instructor report";
       return <div className="report">
@@ -1426,7 +1482,7 @@ export default function App() {
     }
     if (page === "Backup & Restore" && admin) return <Backups onSuccess={()=>warnBackup(false)} uid={uid} version={data.version} busy={busy} setBusy={S}/>;
     if (page === "WhatsApp templates" && admin) return <TemplatesEditor
-      company={company} members={enabledMembers} receipts={receipts} staff={rows("Staff")} enquiries={enquiries}
+      company={company} members={enabledMembers.map(m=>closedMembers.has(m.id)?{...m,snapshotBalance:0}:m)} receipts={receipts} staff={rows("Staff")} enquiries={enquiries}
       today={today} shift={shift} due={due} remaining={remaining} phone={permittedPhone} busy={busy}
       save={(waTemplates,waImages,done)=>commit({Company:put("Company",{...company,waTemplates,waImages})},done)}/>;
     if (page === "WhatsApp settings" && admin) return <Messaging onMode={setChannels}/>;
@@ -1456,7 +1512,7 @@ export default function App() {
           commit({Expenses:rows("Expenses").filter(x=>x.id!==entry.id)},()=>{});
         }}/>;
     if (page === "Sales report" && admin)
-      return <SalesReport today={today} academy={company.name} receipts={receipts}
+      return <SalesReport today={today} academy={company.name} receipts={ledger}
         history={rows("BalanceHistory")} sales={rows("Sales")} expenses={rows("Expenses")}
         members={members} enquiries={enquiries} status={status} due={due} />;
     if (page === "Salary rates" && admin)
@@ -1498,13 +1554,15 @@ export default function App() {
       const received = new Map<string,number>();
       let admissions=0, renewals=0, balances=0;
       const first = new Map<string,number>();
-      for(const r of receipts) first.set(r.mid,Math.min(first.get(r.mid)??Infinity,Number(r.id)));
+      for(const r of ledger) first.set(r.mid,Math.min(first.get(r.mid)??Infinity,Number(r.id)));
       function collect(payment:Row,amount:number){
         if(payment.date!==today || !Number.isFinite(Number(amount)) || !Number(amount)) return;
         const method=payment.mode || payment.method || "Unspecified";
         received.set(method,(received.get(method)||0)+Math.round(amount*100));
       }
-      for(const r of receipts){
+      let refundedToday=0;
+      for(const r of ledger){
+        if(r.refund?.date===today) refundedToday+=r.refund.paise;
         if(r.payments[0]?.date===today) {
           if(first.get(r.mid)===Number(r.id)) admissions++;
           else renewals++;
@@ -1552,6 +1610,7 @@ export default function App() {
             {admin && <div><strong>Collected today &nbsp; {money([...received.values()].reduce((a,b)=>a+b,0)/100)}</strong>
               <div className="day-values">{received.size ? [...received].map(([method,value])=>
                 <span key={method}><b>{money(value/100)}</b>{method}</span>):"No payments recorded"}</div>
+              {refundedToday>0 && <p>Refunds {money(refundedToday/100)} &middot; Net {money(([...received.values()].reduce((a,b)=>a+b,0)-refundedToday)/100)}</p>}
             </div>}
           </div>
           <div className="metrics">
@@ -1721,10 +1780,10 @@ export default function App() {
       const card = page==="Staff" && find("Staff",f.card);
       function memberCells(m: Row) {
         const summary = summaries.get(m.id);
-        const state = m.inactive ? "Inactive" : summary ? status(summary.course) : m.snapshotStatus || "Not enrolled";
+        const state = m.inactive ? "Inactive" : summary ? status(summary.course) : closedMembers.has(m.id) ? "Closed" : m.snapshotStatus || "Not enrolled";
         return [
           summary?.course.end || m.snapshotEnd || "—",
-          money(round(summary?.balance ?? m.snapshotBalance ?? 0)),
+          money(round(summary?.balance ?? (closedMembers.has(m.id)?0:m.snapshotBalance) ?? 0)),
           m.inactive ? <strong className="member-inactive">Inactive</strong> : state,
         ];
       }
@@ -2136,7 +2195,7 @@ export default function App() {
                 a.mid, a.name, a.date, a.inTime, a.instructor || (r && instructor(r)),
                 a.slot || r?.slot, r ? remaining(r) : a.remaining, sessions,
                 r?.id || "Unlinked",
-                ...(!channels.wa ? [r && a.milestone && remaining(r)===a.sessionsLeft &&
+                ...(!channels.wa ? [r && !r.cancel && a.milestone && remaining(r)===a.sessionsLeft &&
                   permittedPhone(person(r)) && btn(a.sessionsLeft ? "Low sessions" : "Completed",()=>
                     openChat(person(r).phone,waMessage(company,a.sessionsLeft?"low":"finished",
                       {...person(r),course:r.name,remaining:a.sessionsLeft}),true,company.waImages?.[a.sessionsLeft?"low":"finished"]))] : []),
@@ -2266,14 +2325,18 @@ export default function App() {
         </select>}
         </div>
         {grid(
-          enrollmentHeaders + "|Total|Due" + (cancelled ? "" : "|Actions"),
+          enrollmentHeaders + "|Total|Due" + (cancelled ? "|Paid|Refund|Method|Action date|Recorded by|Reason|Actions" : "|Actions"),
           list,
           (r) => {
             const balance = due(r);
+            const event=r.voided||r.refund||r.cancellation;
             const menuId = "receipt-options-" + r.id;
             return [
               ...enrollmentCells(r), money(r.total), money(balance),
-              ...(cancelled ? [] : [
+              ...(cancelled ? [
+                money(paidPaise(r)/100),r.refund?money(r.refund.paise/100):"-",r.refund?.method,event?.at,event?.by,event?.reason,
+                <div className="receipt-actions">{btn("View record",()=>show(r))}{adjustmentButtons(r)}</div>
+              ] : [
               <div className="receipt-actions">
                 {btn("View QR", () => show(r))}
                 {admin && (
@@ -2284,7 +2347,7 @@ export default function App() {
                         const rect = e.currentTarget.getBoundingClientRect();
                         const menu = document.getElementById(menuId)!;
                         menu.style.right = Math.max(8,window.innerWidth-rect.right)+"px";
-                        const above = window.innerHeight-rect.bottom < 160;
+                        const above = window.innerHeight-rect.bottom < 265;
                         menu.style.top = above ? "auto" : rect.bottom+5+"px";
                         menu.style.bottom = above ? window.innerHeight-rect.top+5+"px" : "auto";
                       }}>•••</button>
@@ -2296,13 +2359,7 @@ export default function App() {
                     {!inactiveIds.has(r.mid) && btn("Extend", () =>
                       go("Validity extension", "", { receipt: r.id }),
                     )}
-                    {btn("Delete", () => {
-                      if (confirm("Cancel receipt #" + r.id + "?"))
-                        commit(
-                          { Receipts: put("Receipts", { ...r, cancel: true }) },
-                          () => go("Cancelled receipts"),
-                        );
-                    })}
+                    {adjustmentButtons(r)}
                     </div>
                   </>
                 )}

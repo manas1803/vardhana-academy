@@ -98,3 +98,13 @@ For payroll, choose **Staff salaries**, select the month, then choose **Pay by s
 Administrators can change **Academy settings → Salary rates**. Defaults are ₹100 per OT unit and ₹200 per incentive. The first payment for a person and month saves the fixed salary and unit rates used. Changing defaults does not reprice months with recorded payments. Older salary records are treated as fixed pay with zero extra units.
 
 A March salary paid in April reduces March's salary balance and appears in April's spending. The ledger records payments only. It does not transfer funds or deduct expenses from the sales forecast. Edit or delete incorrect payments in the payment history.
+
+## Administrator receipt actions
+
+In Receipts, open the three-dot menu. Each action requires an administrator password and reason. Review or print the history in Cancelled receipts.
+
+- **Cancel membership** stops access for that enrollment and clears its unpaid balance. Collections and previous visits remain. A full refund can still be recorded later.
+- **Refund payment** closes access and records all installments actually returned, on the date of entry. Return the money separately before confirming. Partial and repeat refunds are blocked.
+- **Void incorrect receipt** excludes the incorrect entry and its visits from totals. The original record remains available for audit. Enter a corrected receipt separately if needed.
+
+Earlier cancellations retain their previous reporting treatment because their reasons are unknown.

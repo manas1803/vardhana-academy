@@ -21,7 +21,7 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
   const [year,setYear]=useState(currentYear);
   const [focus,select]=useState<number>();
   const years=new Set([currentYear]);
-  const data=months.map((id,i)=>({id,index:i,income:0,spent:0}));
+  const data=months.map((id,i)=>({id,index:i,income:0,spent:0,refunds:0}));
   const executives=new Map<string,number>();
   const courses=new Map<string,number>();
   const covered=new Set<string>();
@@ -47,8 +47,13 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
     if(item) item.spent+=expense.paise;
   }
   for(const r of receipts) {
-    if(r.cancel) continue;
+    if(r.voided || (r.cancel&&!r.cancellation&&!r.refund))continue;
     covered.add(r.mid);
+    if(r.refund){
+      const item=bucket(r.refund.date);
+      if(item)item.refunds+=r.refund.paise;
+    }
+    if(r.cancel)continue;
     outstanding+=Math.max(0,Math.round(due(r)*100));
     const state=status(r);
     if(state==="Active") {active++;activeMembers.add(r.mid);}
@@ -76,14 +81,16 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
   const elapsed=data.slice(0,latest+1);
   const income=elapsed.reduce((sum,m)=>sum+m.income,0);
   const spent=elapsed.reduce((sum,m)=>sum+m.spent,0);
-  const peak=Math.max(100,...data.flatMap(d=>[d.income,d.spent]));
+  const peak=Math.max(100,...data.flatMap(d=>[d.income,d.spent,d.refunds]));
   // Use rounded axis intervals so adjacent tick labels are easy to compare.
   const unit=10**Math.floor(Math.log10(peak/4));
   const step=([1,1.25,1.5,2,2.5,3,4,5,6,8,10].find(n=>n*unit>=peak/4) || 10)*unit;
   const selected=focus===undefined ? undefined : data[focus];
   const collected=selected?.income ?? income;
   const costs=selected?.spent ?? spent;
-  const profit=collected-costs;
+  const refunds=selected?.refunds??elapsed.reduce((sum,m)=>sum+m.refunds,0);
+  const net=collected-refunds;
+  const profit=net-costs;
   const categories=new Map<string,number>();
   for(const e of expenses){
     const m=bucket(e.date);
@@ -130,23 +137,25 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
       <div className="cash-summary">
         <strong>{selected ? selected.id+" "+year : year===currentYear?"Year to date":year}</strong>
         <span>Collections <b>{money(selected?.income ?? income)}</b></span>
+        <span>Refunds <b>{money(refunds)}</b></span>
+        <strong>Net collections {money(net)}</strong>
         <span>Expenses <b>{money(selected?.spent ?? spent)}</b></span>
-        <strong className={profit<0?"loss":"gain"}>{profit<0?"Cash loss":"Cash profit"} {money(Math.abs(profit))} &middot; Margin {margin(collected,costs)}</strong>
+        <strong className={profit<0?"loss":"gain"}>{profit<0?"Cash loss":"Cash profit"} {money(Math.abs(profit))} &middot; Margin {margin(net,costs)}</strong>
       </div>
       <div className="monthly-bars" role="group" aria-label="Monthly collections and expenses">
         {[0,1,2,3,4].map(i=><div key={i} className="axis-line" style={{bottom:i*25+"%"}}><span>{compact(i*step)}</span></div>)}
         {data.map(m=><button key={m.id} disabled={m.index>latest} aria-pressed={focus===m.index}
-          aria-label={m.id+" collections "+money(m.income)+", expenses "+money(m.spent)}
+          aria-label={m.id+" collections "+money(m.income)+", refunds "+money(m.refunds)+", expenses "+money(m.spent)}
           onClick={()=>select(focus===m.index?undefined:m.index)}>
-          {[m.income,m.spent].map((v,i)=><i key={i} style={{height:v/(step*4)*100+"%",minHeight:v?2:0}}/>)}
+          {[m.income,m.spent,m.refunds].map((v,i)=><i key={i} style={{height:v/(step*4)*100+"%",minHeight:v?2:0}}/>)}
           <span>{m.id}</span>
         </button>)}
       </div>
-      <p>{!income && !spent?"No payments or expenses recorded this year.":"Select a month for exact figures. Select it again for annual totals."} Expenses include salary payments.</p>
+      <p>{!income && !spent && !refunds?"No payments or expenses recorded this year.":"Select a month for exact figures. Select it again for annual totals."} Expenses include salary payments.</p>
     </article>
     <article className="cost-mix">
       <h2>Expenses by category &middot; {selected?.id} {year}</h2>
-      <p>Cash profit is collections less recorded expenses, including salaries. Margin is profit divided by collections. With no collections, margin is unavailable.</p>
+      <p>Cash profit is net collections after refunds less expenses, including salaries. Margin uses positive net collections.</p>
       {costs>0 ? <div className="executive-chart">
         <div className="cost-pie" aria-hidden="true" style={{background:"conic-gradient("+segments.join(",")+")"}}/>
         <div>{breakdown.map((item,i)=><div className="sales-key" key={item.id}>
@@ -170,8 +179,8 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
     </div>
     <details key={year}><summary>Monthly figures and Excel exports</summary>
       <p>Active members are counted once. Enrollment counts use recorded course receipts and exclude cancellations. Collections include course installments, imported balance payments and daily sales. Outstanding fees include imported balances only where there is no current receipt record.</p>
-      <PagedTable headers={["Year","Month","Collections","Expenses","Cash profit","Margin"]} rows={elapsed}
-        cells={r=>[year,r.id,money(r.income),money(r.spent),money(r.income-r.spent),margin(r.income,r.spent)]}/>
+      <PagedTable headers={["Year","Month","Collections","Refunds","Net collections","Expenses","Cash profit","Margin"]} rows={elapsed}
+        cells={r=>[year,r.id,money(r.income),money(r.refunds),money(r.income-r.refunds),money(r.spent),money(r.income-r.refunds-r.spent),margin(r.income-r.refunds,r.spent)]}/>
       <PagedTable headers={["Year","Executive","Collections"]} rows={staffRows} cells={r=>[year,r.id,money(r.value)]}/>
       <PagedTable headers={["Year","Course","Enrollments"]} rows={courseRows} cells={r=>[year,r.id,r.value]}/>
     </details>

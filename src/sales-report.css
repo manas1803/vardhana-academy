@@ -110,3 +110,6 @@
 .cash-summary .gain {color:#067568}
 .cash-summary .loss {color:#a73232}
 .cash-summary span:nth-child(4)::before {display:none}
+.cash-summary span:nth-child(3)::before,.monthly-bars i:nth-child(3) {background:#8853b3}
+.cash-summary span:nth-child(5)::before {background:var(--coral)}
+.academy .monthly-bars button {gap:2px}
