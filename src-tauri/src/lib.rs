@@ -20,7 +20,7 @@ pub fn run() {
             documents::export_documents,
             documents::save_excel,
             members::delete_member,
-            receipts::adjust_receipt,
+            receipts::delete_receipt_entry,
             storage::save_local,
             messaging::messaging,
             messaging::save_qr

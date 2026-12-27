@@ -97,7 +97,7 @@ function Forecast({today,academy,payments,receipts}:{receipts:Row[];today:string
       <div>Daily average<b>{money(total/days)}</b></div>
       <div>Next 30 days · projected<b>{count ? money(projection) : "—"}</b></div>
     </div>
-    <p>Refunds {money(refunds)} &middot; Net collections {money(total-refunds)}. The forecast projects gross collections before refunds.</p>
+    {refunds>0&&<p>Refunds {money(refunds)} &middot; Net collections {money(total-refunds)}. The forecast projects gross collections before refunds.</p>}
     {!count && <p role="status">No payments in this period. Choose a longer period or an earlier end date to see a projection.</p>}
     <div className="sales-charts">
       <article>
@@ -139,7 +139,7 @@ function Forecast({today,academy,payments,receipts}:{receipts:Row[];today:string
       </article>
     </div>
     <h2>Collection breakdown</h2>
-    <p>Includes GST and installments on their payment dates. Keeps payments after membership cancellation. Excludes voids, legacy cancellations and unpaid balances.</p>
+    <p>Includes GST and installments on their payment dates. Completed and unused sessions do not affect collections. Unpaid balances are excluded.</p>
     <PagedTable headers={["From","To",...sources,"Total"]} rows={periods} cells={p=>[
       label(p.id), label(p.until), ...p.amounts.map(money), <strong>{money(sum(p.amounts))}</strong>
     ]}/>

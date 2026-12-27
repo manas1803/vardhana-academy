@@ -1071,13 +1071,13 @@ export default function App() {
   // Receipt numbers increase on registration and renewal. Keep even cancelled cards as member identifiers.
   const firstReceipt = new Map<string,string>();
   for (const r of rows("Receipts")) {
-    if (+r.id < Number(firstReceipt.get(r.mid) ?? Infinity)) firstReceipt.set(r.mid,r.id);
+    if (+r.id < Number(firstReceipt.get(r.mid) ?? Infinity)) firstReceipt.set(r.mid,r.cardId || r.id);
   }
   const qr = (r: Row) => "VA-" + r.mid + "-" + firstReceipt.get(r.mid);
   function scanMember(code: string) {
     if (!code.startsWith("VA-")) return code;
     const [,mid,receipt] = code.split("-");
-    return code === `VA-${mid}-${receipt}` && find("Receipts",receipt)?.mid === mid ? mid : "";
+    return code === `VA-${mid}-${receipt}` && (firstReceipt.get(mid)===receipt || find("Receipts",receipt)?.mid === mid) ? mid : "";
   }
   const instructor = (r: Row) => find("Staff", r.teacher)?.name || r.instructor;
   function permittedPhone(m:Row) {
@@ -1085,30 +1085,31 @@ export default function App() {
   }
   const actions:Record<string,string>={cancellation:"Cancel membership",refund:"Refund payment",voided:"Void incorrect receipt"};
   const paidPaise=(r:Row)=>r.payments.reduce((n:number,p:Row)=>n+Math.round(Number(p.paid)*100),0);
-  function adjustmentButtons(r:Row){
-    if(!admin||r.refund||r.voided||(r.cancel&&!r.cancellation))return null;
-    const start=(action:string)=>go(page,"adjust",{action,receipt:r.id,method:"Cash"});
-    return <>
-      {!r.cancel&&btn(actions.cancellation,()=>start("cancellation"))}
-      {paidPaise(r)>0&&btn(actions.refund,()=>start("refund"))}
-      {btn(actions.voided,()=>start("voided"))}
-    </>;
-  }
-  async function adjust(r:Row,password:string){
-    if(!admin||!user||busy||!password||!f.reason?.trim())return;
-    const request={id:r.id,action:f.action,method:f.method,reason:f.reason.trim(),paise:paidPaise(r)};
+  async function deleteEntry(r:Row,password:string,index:number|null){
+    if(!admin||!user||busy||!password||r.cancel)return;
     S(true);
     try{
+      const whole=index===null;
+      const remaining=rows("Receipts").filter(x=>!whole||x.id!==r.id);
+      let changed:Row[]=[];
       if(isTauri()){
-        const updated=await invoke<Row>("adjust_receipt",{uid,password,expected:data.version,request});
-        setDB({...data,version:data.version+1,tables:{...data.tables,Receipts:put("Receipts",updated)}});
-        go("Cancelled receipts");
+        changed=await invoke<Row[]>("delete_receipt_entry",{uid,password,expected:data.version,id:r.id,installment:index});
       }else{
         if(await digest(password,user.salt)!==user.hash)throw Error("Incorrect administrator password.");
-        const event={uid,by:user.login,date:today,at:new Date().toLocaleString(),reason:request.reason,
-          ...(request.action==="refund"?{method:request.method,paise:request.paise}:{})};
-        await commit({Receipts:put("Receipts",{...r,cancel:true,[request.action]:event})},()=>go("Cancelled receipts"));
+        if(whole){
+          if(visits(r).length)throw Error("Review attendance before deleting.");
+          const next=remaining.filter(x=>x.mid===r.mid).sort((a,b)=>+a.id- +b.id)[0];
+          if(next)changed=[{...next,cardId:firstReceipt.get(r.mid)}];
+        }else{
+          changed=[{...r,registrationDate:index===0?r.registrationDate??r.payments[0]?.date:r.registrationDate,
+            payments:r.payments.filter((_:Row,i:number)=>i!==index)}];
+        }
       }
+      const Receipts=remaining.map(x=>changed.find(c=>c.id===x.id)??x);
+      if(isTauri()){
+        setDB({...data,version:data.version+1,tables:{...data.tables,Receipts}});
+        go("Receipts");
+      }else await commit({Receipts},()=>go("Receipts"));
     }catch(e){alert(String(e))}
     finally{S(false)}
   }
@@ -1441,26 +1442,33 @@ export default function App() {
     );
   }
   function screen(): ReactNode {
-    if(mode==="adjust" && admin && selected){
-      const r=selected, refund=f.action==="refund", voiding=f.action==="voided";
+    if(mode==="correct" && admin && selected && !selected.cancel){
+      const r=selected, linked=visits(r).length;
+      const whole=f.entry==="whole";
+      const payment=r.payments[Number(f.entry)];
       return <form className="receipt-adjust" onSubmit={e=>{
         e.preventDefault();
+        if(whole?linked:!payment)return;
         const input=e.currentTarget.elements.namedItem("approval") as HTMLInputElement;
         const password=input.value; input.value="";
-        void adjust(r,password);
+        void deleteEntry(r,password,whole?null:Number(f.entry));
       }}>
-        <h2>{actions[f.action]}</h2>
-        <strong>#{r.id} &middot; {person(r).name} &middot; {r.name}</strong>
-        <p>Package {money(r.total)} &middot; Paid {money(paidPaise(r)/100)} &middot; {visits(r).length} check-ins</p>
-        <p className="adjust-impact">{refund?
-          "Record a full refund of "+money(paidPaise(r)/100)+" today. This closes the membership and clears outstanding fees. Return the money separately. The app only records the refund.":
-          voiding?"Use only for an entry made in error. This excludes payments and visits from reports and stops access. No refund is recorded.":
-          "Stop access under this receipt and close its outstanding balance. Payments and prior visits remain in history. No money is refunded."}</p>
-        {refund&&field("method","Refund method",["Cash","UPI","Card","Bank transfer"])}
-        {field("reason","Reason","area",false,{maxLength:500})}
+        <h2>Delete incorrect entry</h2>
+        <strong>Receipt #{r.id} &middot; {person(r).name} &middot; {r.name}</strong>
+        <p>Package {money(r.total)} &middot; Paid {money(paidPaise(r)/100)} &middot; {linked} check-ins</p>
+        <label>Entry to delete
+          <select required value={f.entry??""} onChange={e=>patch({entry:e.target.value})}>
+            <option value="">Select an incorrect entry</option>
+            {r.payments.map((p:Row,i:number)=><option key={i} value={i}>Payment {i+1} - {p.date} - {money(p.paid)} {p.mode}</option>)}
+            <option value="whole" disabled={!!linked}>Entire receipt and all its payments</option>
+          </select>
+        </label>
+        {!!linked&&<p>Review linked check-ins in Attendance before deleting the entire receipt.</p>}
+        {f.entry&&<p className="adjust-impact">{whole?
+          "Permanently delete this enrollment and all its payments from reports. The member profile and other receipts stay intact.":
+          "Permanently delete this payment of "+money(payment.paid)+". The package and attendance stay intact. Updated balance due is "+money(round(due(r)+Number(payment.paid)))+"."}</p>}
         <label>Administrator password<input name="approval" type="password" required autoComplete="off"/></label>
-        {refund&&<label className="refund-confirm"><input type="checkbox" required/> I have returned the full amount of {money(paidPaise(r)/100)}.</label>}
-        <button className="danger" disabled={busy||!f.reason?.trim()} type="submit">{refund?"Record full refund":voiding?"Confirm void":"Confirm cancellation"}</button>
+        <button className="danger" disabled={busy||!f.entry} type="submit">{whole?"Permanently delete receipt":"Permanently delete payment"}</button>
         {btn("Go back",()=>go(page))}
       </form>
     }
@@ -1563,12 +1571,12 @@ export default function App() {
       let refundedToday=0;
       for(const r of ledger){
         if(r.refund?.date===today) refundedToday+=r.refund.paise;
-        if(r.payments[0]?.date===today) {
+        if((r.registrationDate??r.payments[0]?.date)===today) {
           if(first.get(r.mid)===Number(r.id)) admissions++;
           else renewals++;
         }
         r.payments.forEach((payment:Row,i:number)=>{
-          if(i && payment.date===today && +payment.paid>0) balances++;
+          if((i||r.registrationDate) && payment.date===today && +payment.paid>0) balances++;
           if(admin) collect(payment,payment.paid);
         });
       }
@@ -2335,7 +2343,7 @@ export default function App() {
               ...enrollmentCells(r), money(r.total), money(balance),
               ...(cancelled ? [
                 money(paidPaise(r)/100),r.refund?money(r.refund.paise/100):"-",r.refund?.method,event?.at,event?.by,event?.reason,
-                <div className="receipt-actions">{btn("View record",()=>show(r))}{adjustmentButtons(r)}</div>
+                <div className="receipt-actions">{btn("View record",()=>show(r))}</div>
               ] : [
               <div className="receipt-actions">
                 {btn("View QR", () => show(r))}
@@ -2359,7 +2367,7 @@ export default function App() {
                     {!inactiveIds.has(r.mid) && btn("Extend", () =>
                       go("Validity extension", "", { receipt: r.id }),
                     )}
-                    {adjustmentButtons(r)}
+                    {btn("Delete incorrect entry",()=>go("Receipts","correct",{receipt:r.id}))}
                     </div>
                   </>
                 )}
@@ -2406,7 +2414,7 @@ export default function App() {
       "Payments",
       "Receipts",
       "Balance payment",
-      "Cancelled receipts",
+      ...(rows("Receipts").some(r=>r.cancel)?["Cancelled receipts"]:[]),
       ...(admin ? ["Validity extension"] : []),
     ],
     ["Sales", "Daily sales", ...(admin ? ["Sales report", "Services", "Expenses"] : [])],

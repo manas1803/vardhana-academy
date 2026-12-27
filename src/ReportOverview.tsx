@@ -81,6 +81,7 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
   const elapsed=data.slice(0,latest+1);
   const income=elapsed.reduce((sum,m)=>sum+m.income,0);
   const spent=elapsed.reduce((sum,m)=>sum+m.spent,0);
+  const historicalRefunds=data.some(m=>m.refunds>0);
   const peak=Math.max(100,...data.flatMap(d=>[d.income,d.spent,d.refunds]));
   // Use rounded axis intervals so adjacent tick labels are easy to compare.
   const unit=10**Math.floor(Math.log10(peak/4));
@@ -137,17 +138,17 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
       <div className="cash-summary">
         <strong>{selected ? selected.id+" "+year : year===currentYear?"Year to date":year}</strong>
         <span>Collections <b>{money(selected?.income ?? income)}</b></span>
-        <span>Refunds <b>{money(refunds)}</b></span>
-        <strong>Net collections {money(net)}</strong>
+        {historicalRefunds&&<><span>Refunds <b>{money(refunds)}</b></span>
+        <strong>Net collections {money(net)}</strong></>}
         <span>Expenses <b>{money(selected?.spent ?? spent)}</b></span>
         <strong className={profit<0?"loss":"gain"}>{profit<0?"Cash loss":"Cash profit"} {money(Math.abs(profit))} &middot; Margin {margin(net,costs)}</strong>
       </div>
       <div className="monthly-bars" role="group" aria-label="Monthly collections and expenses">
         {[0,1,2,3,4].map(i=><div key={i} className="axis-line" style={{bottom:i*25+"%"}}><span>{compact(i*step)}</span></div>)}
         {data.map(m=><button key={m.id} disabled={m.index>latest} aria-pressed={focus===m.index}
-          aria-label={m.id+" collections "+money(m.income)+", refunds "+money(m.refunds)+", expenses "+money(m.spent)}
+          aria-label={m.id+" collections "+money(m.income)+(historicalRefunds?", refunds "+money(m.refunds):"")+", expenses "+money(m.spent)}
           onClick={()=>select(focus===m.index?undefined:m.index)}>
-          {[m.income,m.spent,m.refunds].map((v,i)=><i key={i} style={{height:v/(step*4)*100+"%",minHeight:v?2:0}}/>)}
+          {[m.income,m.spent,...(historicalRefunds?[m.refunds]:[])].map((v,i)=><i key={i} style={{height:v/(step*4)*100+"%",minHeight:v?2:0}}/>)}
           <span>{m.id}</span>
         </button>)}
       </div>
@@ -155,7 +156,7 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
     </article>
     <article className="cost-mix">
       <h2>Expenses by category &middot; {selected?.id} {year}</h2>
-      <p>Cash profit is net collections after refunds less expenses, including salaries. Margin uses positive net collections.</p>
+      <p>Cash profit equals net collections minus expenses, including salaries.</p>
       {costs>0 ? <div className="executive-chart">
         <div className="cost-pie" aria-hidden="true" style={{background:"conic-gradient("+segments.join(",")+")"}}/>
         <div>{breakdown.map((item,i)=><div className="sales-key" key={item.id}>
@@ -179,8 +180,8 @@ export default function ReportOverview({academy,today,payments,receipts,expenses
     </div>
     <details key={year}><summary>Monthly figures and Excel exports</summary>
       <p>Active members are counted once. Enrollment counts use recorded course receipts and exclude cancellations. Collections include course installments, imported balance payments and daily sales. Outstanding fees include imported balances only where there is no current receipt record.</p>
-      <PagedTable headers={["Year","Month","Collections","Refunds","Net collections","Expenses","Cash profit","Margin"]} rows={elapsed}
-        cells={r=>[year,r.id,money(r.income),money(r.refunds),money(r.income-r.refunds),money(r.spent),money(r.income-r.refunds-r.spent),margin(r.income-r.refunds,r.spent)]}/>
+      <PagedTable headers={["Year","Month","Collections",...(historicalRefunds?["Refunds","Net collections"]:[]),"Expenses","Cash profit","Margin"]} rows={elapsed}
+        cells={r=>[year,r.id,money(r.income),...(historicalRefunds?[money(r.refunds),money(r.income-r.refunds)]:[]),money(r.spent),money(r.income-r.refunds-r.spent),margin(r.income-r.refunds,r.spent)]}/>
       <PagedTable headers={["Year","Executive","Collections"]} rows={staffRows} cells={r=>[year,r.id,money(r.value)]}/>
       <PagedTable headers={["Year","Course","Enrollments"]} rows={courseRows} cells={r=>[year,r.id,r.value]}/>
     </details>

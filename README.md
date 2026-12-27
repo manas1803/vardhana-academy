@@ -99,12 +99,12 @@ Administrators can change **Academy settings â†’ Salary rates**. Defaults are â‚
 
 A March salary paid in April reduces March's salary balance and appears in April's spending. The ledger records payments only. It does not transfer funds or deduct expenses from the sales forecast. Edit or delete incorrect payments in the payment history.
 
-## Administrator receipt actions
+## Correcting mistaken payments
 
-In Receipts, open the three-dot menu. Each action requires an administrator password and reason. Review or print the history in Cancelled receipts.
+Collections use actual payments on their payment dates. Finishing a course, missing sessions or reaching the end date does not reverse money received. There is no refund or cancellation action.
 
-- **Cancel membership** stops access for that enrollment and clears its unpaid balance. Collections and previous visits remain. A full refund can still be recorded later.
-- **Refund payment** closes access and records all installments actually returned, on the date of entry. Return the money separately before confirming. Partial and repeat refunds are blocked.
-- **Void incorrect receipt** excludes the incorrect entry and its visits from totals. The original record remains available for audit. Enter a corrected receipt separately if needed.
+Under Payments > Receipts, open the three-dot menu and choose **Delete incorrect entry**. Select the specific payment or the entire incorrect receipt and confirm with the administrator password.
 
-Earlier cancellations retain their previous reporting treatment because their reasons are unknown.
+- Deleting a payment increases the balance due and keeps the enrollment and check-ins.
+- Deleting a receipt permanently removes the enrollment and its payments. The member and other receipts remain. Linked check-ins prevent deletion of the whole receipt.
+- Earlier closed receipts remain available for historical review. Back up before permanent corrections.

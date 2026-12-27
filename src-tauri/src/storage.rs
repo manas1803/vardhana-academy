@@ -157,12 +157,13 @@ async fn write(
         return Err("Workspace changed. Reopen the app.".into());
     }
     if let Some(receipts) = changes.get("Receipts").filter(|_| old.is_some()) {
-        // Only the authenticated adjustment command can change a receipt's financial closure.
+        // Preserve historical closures and require admin verification for deletions.
         let invalid: bool = sqlx::query_scalar("WITH incoming AS (SELECT value AS doc,json_extract(value,'$.id') AS id FROM json_each(?))
             SELECT EXISTS(SELECT id FROM Receipts EXCEPT SELECT id FROM incoming)
             OR EXISTS(SELECT 1 FROM incoming i LEFT JOIN Receipts r ON i.id=r.id WHERE
               json_extract(i.doc,'$.cancel','$.refund','$.cancellation','$.voided') IS NOT
               json_extract(coalesce(r.payload,'{}'),'$.cancel','$.refund','$.cancellation','$.voided')
+              OR json_array_length(i.doc,'$.payments') < json_array_length(r.payload,'$.payments')
               OR (json_extract(r.payload,'$.cancel') AND json_extract(i.doc,'$.payments') IS NOT json_extract(r.payload,'$.payments')))").bind(receipts.to_string()).fetch_one(&mut *tx).await.map_err(err)?;
         if invalid {return Err("Use the administrator receipt actions.".into());}
     }

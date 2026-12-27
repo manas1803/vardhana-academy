@@ -468,7 +468,5 @@
 .receipt-adjust {max-width:620px}
 .receipt-adjust .adjust-impact {background:#fff5e6;color:#804511;padding:16px;border-radius:12px;line-height:1.55}
 .receipt-adjust label {margin:12px 0}
-.academy .receipt-adjust .refund-confirm {display:flex;gap:8px;align-items:center}
-.academy .receipt-adjust .refund-confirm input {width:auto;margin:0}
 .receipt-state[data-state=Refunded] {background:#f1e8ff;color:#633692}
 .receipt-state[data-state=Voided] {background:#ffe8ea;color:#9f2032}

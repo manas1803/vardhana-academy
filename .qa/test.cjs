@@ -625,7 +625,7 @@ const { chromium } = require("playwright-core");
     const checkTabs = async admin => {
       const expected = {
         Workspace: ["Overview", "Enquiries", "Members", "Attendance", "Staff attendance", "Slot overview", "Instructor report"],
-        Payments: ["Receipts", "Balance payment", "Cancelled receipts", ...(admin ? ["Validity extension"] : [])],
+        Payments: ["Receipts", "Balance payment", ...(admin ? ["Validity extension"] : [])],
         Sales: admin ? ["Daily sales", "Sales report", "Sales services", "Expenses"] : ["Daily sales"],
       };
       if (admin) {
