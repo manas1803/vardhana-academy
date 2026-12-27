@@ -1,3 +1,4 @@
+import SaleTicket from "./SaleTicket";
 import {Attachment,ImageDraft} from "./TemplateImage";
 import { ScanLine, Search, Check } from "lucide-react";
 import CheckInStation, { enableScanAudio, scanTone, ScanFeedback, type ScanResult } from "./CheckInStation";
@@ -2144,19 +2145,15 @@ export default function App() {
       if (s)
         return (
           <>
-            <div className="paper">
-              <h2>{company.name}</h2>
-              <p>
-                Sale #{s.id} · {s.time} · {s.name} {s.phone}
-              </p>
+            <SaleTicket sale={s} academy={company.name} gstin={s.gstin || gstin} money={money}/>
+            <details><summary>Item details and Excel export</summary>
               {grid("Item|Price|Qty|Amount", s.lines, (l) => [
                 l.name,
                 money(+l.price),
                 l.qty,
                 money(l.amount),
               ])}
-              <h2>Total {money(s.total)}</h2>
-            </div>
+            </details>
             {btn("Print", () => window.print(), true)}
             {btn("New sale", () => go(page))}
           </>
@@ -2183,6 +2180,7 @@ export default function App() {
               commit(
                 {
                   Sales: put("Sales", {
+                    gstin,
                     executive: user!.name,
                     name: f.name,
                     phone: f.phone,

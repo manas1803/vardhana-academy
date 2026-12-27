@@ -525,7 +525,22 @@ const { chromium } = require("playwright-core");
     await fill("Cap", "2");
     await p.getByText("Total & print", { exact: false }).click();
     await p.locator(".paper").waitFor();
-    console.log(await p.locator(".paper").innerText());
+    const ticket=p.locator(".sale-ticket");
+    await ticket.locator("svg rect").first().waitFor();
+    const original=p.viewportSize();
+    await p.emulateMedia({media:"print"});
+    for(const width of [219,302]){
+      await p.setViewportSize({width,height:720});
+      if(!await ticket.evaluate(el=>el.scrollWidth<=el.clientWidth &&
+        [...el.querySelectorAll(".sale-cost b")].every(b=>{
+          const range=document.createRange();
+          range.selectNodeContents(b);
+          return range.getClientRects().length===1 && b.innerText.includes("400");
+        })))throw Error("Thermal receipt amount wrapped or clipped");
+      await ticket.screenshot({path:".qa/target/sale-"+width+".png"});
+    }
+    await p.setViewportSize(original);
+    await p.emulateMedia({media:"screen"});
     await click("New sale");
     await p.getByText(/Sales in range.*400/).waitFor();
     await click("Sales report");
