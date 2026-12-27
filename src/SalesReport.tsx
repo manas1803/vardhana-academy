@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useState, useEffect } from "react";
 import ReportOverview from "./ReportOverview";
 import PagedTable from "./PagedTable";
 import "./sales-report.css";
 
 type Row = Record<string, any>;
 type Props = {
+  uid?:string; receiptRows?:Row[];
   today: string;
   academy: string;
   receipts: Row[];
@@ -29,21 +31,34 @@ const colors = ["#087f77", "#3084ce", "#8657bb"];
 const sources = ["Course payments", "Imported balances paid", "Daily sales"];
 const sum = (values: number[]) => values.reduce((a,b) => a+b, 0);
 
-export type Collection = {date:string; paise:number; source:number; executive:string};
+export type Collection = {count?:number;date:string; paise:number; source:number; executive:string};
 export default function SalesReport(props: Props) {
   const [forecast,showForecast] = useState(false);
   const {today,academy,receipts,history,sales} = props;
-  const payments:Collection[] = [];
+  const [totals,setTotals]=useState<Collection[]>();
+  const [failed,fail]=useState(false);
+  useEffect(()=>{
+    if(!props.uid)return;
+    let live=true;
+    invoke<Collection[]>("collection_totals",{uid:props.uid,today})
+      .then(rows=>{if(live){setTotals(rows);fail(false)}}).catch(()=>{if(live)fail(true)});
+    return ()=>{live=false};
+  },[props.uid,props.receiptRows,today,sales,history]);
+  if(failed)return <p role="alert">Unable to load collections. Reopen Sales report.</p>;
+  if(props.uid&&!totals)return <p>Loading collections...</p>;
+  const payments:Collection[] = totals??[];
   function add(record:Row, value:number, source:number) {
     const paise = Math.round(Number(value)*100);
     if(!record.date || record.date>today || !Number.isFinite(paise) || !paise) return;
     payments.push({date:record.date,paise,source,executive:record.executive?.trim() || "Unassigned"});
   }
+  if(!totals){
   for(const receipt of receipts) {
     if(!receipt.voided && (!receipt.cancel || receipt.cancellation || receipt.refund)) for(const payment of receipt.payments || []) add(payment,payment.paid,0);
   }
   for(const payment of history) add(payment,payment.paid,1);
   for(const sale of sales) add(sale,sale.total,2);
+  }
   return <div className="sales-report report">
     <nav className="class-views" aria-label="Sales report views">
       <button aria-pressed={!forecast} onClick={()=>showForecast(false)}>Academy overview</button>
@@ -64,12 +79,12 @@ function Forecast({today,academy,payments,receipts}:{receipts:Row[];today:string
     id: offset(start,i*width), until: offset(start,(i+1)*width-1),
     amounts: [0,0,0], count: 0
   }));
-  for (const {date,paise,source} of payments) {
+  for (const {date,paise,source,count=1} of payments) {
     if (date < start || date > end) continue;
     const bucket = periods[Math.floor((Date.parse(date)-Date.parse(start))/day/width)];
     if (!bucket) continue;
     bucket.amounts[source] += paise;
-    bucket.count++;
+    bucket.count+=count;
   }
   const totals = sources.map((_,i)=>sum(periods.map(p=>p.amounts[i])));
   const total = sum(totals);

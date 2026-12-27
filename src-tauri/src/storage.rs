@@ -2,12 +2,15 @@ use serde_json::Value;
 use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
 use tauri::Manager;
 
-pub(crate) async fn open(path: &std::path::Path) -> Result<SqliteConnection, String> {
+pub(crate) async fn connect(path: &std::path::Path) -> Result<SqliteConnection, String> {
     let opts = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
         .foreign_keys(true);
-    let mut db = SqliteConnection::connect_with(&opts).await.map_err(err)?;
+    SqliteConnection::connect_with(&opts).await.map_err(err)
+}
+pub(crate) async fn open(path: &std::path::Path) -> Result<SqliteConnection, String> {
+    let mut db = connect(path).await?;
     let v: i64 = sqlx::query_scalar("PRAGMA user_version")
         .fetch_one(&mut db)
         .await
@@ -37,6 +40,12 @@ pub(crate) async fn open(path: &std::path::Path) -> Result<SqliteConnection, Str
     let numeric_staff: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM Staff WHERE id <> '' AND id NOT GLOB '*[^0-9]*')"
     ).fetch_one(&mut *tx).await.map_err(err)?;
+    sqlx::raw_sql("CREATE INDEX IF NOT EXISTS visit_summary ON Attendance(receipt,mid,date);
+        CREATE INDEX IF NOT EXISTS visit_member ON Attendance(mid,date);
+        CREATE INDEX IF NOT EXISTS member_phone ON Members(phone);
+        CREATE INDEX IF NOT EXISTS member_name ON Members(name COLLATE NOCASE);
+        CREATE INDEX IF NOT EXISTS enrollment_member ON Receipts(mid,end);")
+        .execute(&mut *tx).await.map_err(err)?;
     if numeric_staff {
         sqlx::raw_sql(include_str!("../../database/staff_ids.sql"))
             .execute(&mut *tx).await.map_err(err)?;
@@ -74,13 +83,15 @@ pub(crate) fn path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String>
 pub async fn load_local(app: tauri::AppHandle) -> Result<Option<Value>, String> {
     let file = path(&app)?;
     let mut db = open(&file).await?;
-    let state = read(&mut db).await?;
+    let state = read_mode(&mut db,true).await?;
     if state.is_some() {
         crate::backups::daily(&mut db, &file).await;
     }
     Ok(state)
 }
-async fn read(db: &mut SqliteConnection) -> Result<Option<Value>, String> {
+#[cfg(test)]
+async fn read(db: &mut SqliteConnection) -> Result<Option<Value>, String> {read_mode(db,false).await}
+async fn read_mode(db: &mut SqliteConnection,compact:bool) -> Result<Option<Value>, String> {
     let mut tx = db.begin().await.map_err(err)?;
     let Some(meta): Option<String> = sqlx::query_scalar("SELECT meta FROM workspace WHERE id=1")
         .fetch_optional(&mut *tx)
@@ -103,13 +114,24 @@ async fn read(db: &mut SqliteConnection) -> Result<Option<Value>, String> {
             state["tables"][$table] = serde_json::from_str(&raw).map_err(err)?;
         }};
     }
-    load!("Members");
+    if compact {
+        let raw:String=sqlx::query_scalar("SELECT json_group_array(json(doc)) FROM (
+            SELECT CASE WHEN length(json_extract(payload,'$.photo'))>0 THEN json_set(payload,'$.photo','local-photo:'||id) ELSE payload END doc FROM Members ORDER BY rowid DESC)")
+            .fetch_one(&mut *tx).await.map_err(err)?;
+        state["tables"]["Members"]=serde_json::from_str(&raw).map_err(err)?;
+        let raw:String=sqlx::query_scalar("SELECT json_group_array(json(doc)) FROM (SELECT json_remove(payload,'$.member.photo') doc FROM Receipts ORDER BY rowid DESC)")
+            .fetch_one(&mut *tx).await.map_err(err)?;
+        state["tables"]["Receipts"]=serde_json::from_str(&raw).map_err(err)?;
+        state["tables"]["VisitStats"]=crate::visits::summary(&mut tx).await?;
+    }else{
+        load!("Members");
+        load!("Receipts");
+        load!("Attendance");
+    }
     load!("Staff");
     load!("Courses");
     load!("Users");
     load!("Enquiries");
-    load!("Receipts");
-    load!("Attendance");
     load!("StaffAttendance");
     load!("Company");
     load!("Sales");
@@ -121,6 +143,30 @@ async fn read(db: &mut SqliteConnection) -> Result<Option<Value>, String> {
     load!("BalanceHistory");
     tx.commit().await.map_err(err)?;
     Ok(Some(state))
+}
+
+#[tauri::command]
+pub async fn collection_totals(app:tauri::AppHandle,uid:String,today:String)->Result<Value,String>{
+    let mut db=connect(&path(&app)?).await?;
+    let admin:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Users WHERE id=? AND role='Admin')")
+        .bind(uid).fetch_one(&mut db).await.map_err(err)?;
+    if !admin{return Err("Administrator required".into());}
+    collections(&mut db,&today).await
+}
+
+async fn collections(db:&mut SqliteConnection,today:&str)->Result<Value,String>{
+    let raw:String=sqlx::query_scalar("WITH entries AS (
+        SELECT p.value->>'date' AS day,cast(round((p.value->>'paid')*100) AS INTEGER) AS amount,
+            p.value->>'executive' AS agent,0 AS source FROM Receipts r,json_each(r.payload,'$.payments') p
+            WHERE json_extract(r.payload,'$.voided') IS NULL AND (NOT coalesce(json_extract(r.payload,'$.cancel'),0)
+            OR json_extract(r.payload,'$.cancellation') IS NOT NULL OR json_extract(r.payload,'$.refund') IS NOT NULL)
+        UNION ALL SELECT date,cast(round(paid*100) AS INTEGER),executive,1 FROM BalanceHistory
+        UNION ALL SELECT date,cast(round(total*100) AS INTEGER),json_extract(payload,'$.executive'),2 FROM Sales)
+        SELECT json_group_array(json_object('date',day,'paise',total,'source',source,'executive',executive,'count',n))
+        FROM (SELECT day,source,coalesce(nullif(trim(agent),''),'Unassigned') executive,sum(amount) total,count(*) n
+        FROM entries WHERE day<>'' AND day<=? AND amount<>0 GROUP BY day,source,executive)")
+        .bind(today).fetch_one(db).await.map_err(err)?;
+    serde_json::from_str(&raw).map_err(err)
 }
 
 #[tauri::command]
@@ -156,18 +202,20 @@ async fn write(
     if old.unwrap_or(-1) != expected {
         return Err("Workspace changed. Reopen the app.".into());
     }
+    let partial=old.is_some() && changes["_partial"]==true;
+    if partial && changes.get("Attendance").is_some(){return Err("Use individual visit commands".into());}
     if let Some(receipts) = changes.get("Receipts").filter(|_| old.is_some()) {
         // Preserve historical closures and require admin verification for deletions.
         let invalid: bool = sqlx::query_scalar("WITH incoming AS (SELECT value AS doc,json_extract(value,'$.id') AS id FROM json_each(?))
-            SELECT EXISTS(SELECT id FROM Receipts EXCEPT SELECT id FROM incoming)
+            SELECT CASE WHEN ? THEN 0 ELSE EXISTS(SELECT id FROM Receipts EXCEPT SELECT id FROM incoming) END
             OR EXISTS(SELECT 1 FROM incoming i LEFT JOIN Receipts r ON i.id=r.id WHERE
               json_extract(i.doc,'$.cancel','$.refund','$.cancellation','$.voided') IS NOT
               json_extract(coalesce(r.payload,'{}'),'$.cancel','$.refund','$.cancellation','$.voided')
               OR json_array_length(i.doc,'$.payments') < json_array_length(r.payload,'$.payments')
-              OR (json_extract(r.payload,'$.cancel') AND json_extract(i.doc,'$.payments') IS NOT json_extract(r.payload,'$.payments')))").bind(receipts.to_string()).fetch_one(&mut *tx).await.map_err(err)?;
+              OR (json_extract(r.payload,'$.cancel') AND json_extract(i.doc,'$.payments') IS NOT json_extract(r.payload,'$.payments')))").bind(receipts.to_string()).bind(partial).fetch_one(&mut *tx).await.map_err(err)?;
         if invalid {return Err("Use the administrator receipt actions.".into());}
     }
-    if let Some(members) = changes.get("Members") {
+    if let Some(members) = changes.get("Members").filter(|_|!partial) {
         let missing: i64 = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Members WHERE id NOT IN (SELECT json_extract(value,'$.id') FROM json_each(?) WHERE json_extract(value,'$.id') IS NOT NULL))")
             .bind(members.to_string()).fetch_one(&mut *tx).await.map_err(err)?;
         if missing != 0 { return Err("Use password-confirmed permanent deletion.".into()); }
@@ -185,13 +233,40 @@ async fn write(
             sqlx::query(concat!("INSERT INTO ",$table,"(payload) SELECT value FROM json_each(?) WHERE true ORDER BY key DESC ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE payload<>excluded.payload")).bind(raw).execute(&mut *tx).await.map_err(err)?;
         }
     }} }
-    save!("Members");
+    if partial {
+        if let Some(rows)=changes["Members"].as_array(){
+            for m in rows {
+                let mut doc=m.clone();
+                if m["photo"].as_str().is_some_and(|s|s.starts_with("local-photo:")){
+                    let photo:Option<String>=sqlx::query_scalar("SELECT json_extract(payload,'$.photo') FROM Members WHERE id=?")
+                        .bind(m["id"].as_str()).fetch_one(&mut *tx).await.map_err(err)?;
+                    doc["photo"]=photo.into();
+                }
+                sqlx::query("INSERT INTO Members(payload) VALUES(?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload")
+                    .bind(doc.to_string()).execute(&mut *tx).await.map_err(err)?;
+            }
+        }
+        if let Some(rows)=changes["Receipts"].as_array(){
+            for r in rows {
+                sqlx::query("UPDATE Attendance SET payload=json_set(Attendance.payload,'$.teacher',r.teacher,'$.slot',json_extract(r.payload,'$.slot'),'$.instructor',json_extract(r.payload,'$.instructor')) FROM Receipts r WHERE Attendance.receipt=r.id AND r.id=? AND Attendance.teacher IS NULL AND r.teacher IS NOT NULL")
+                    .bind(r["id"].as_str()).execute(&mut *tx).await.map_err(err)?;
+                sqlx::query("INSERT INTO Receipts(payload) VALUES(json_remove(?,'$.member.photo')) ON CONFLICT(id) DO UPDATE SET payload=CASE WHEN json_type(Receipts.payload,'$.member.photo') IS NULL THEN excluded.payload ELSE json_set(excluded.payload,'$.member.photo',json_extract(Receipts.payload,'$.member.photo')) END")
+                    .bind(r.to_string()).execute(&mut *tx).await.map_err(err)?;
+            }
+        }
+        if let Some(pair)=changes["_staffRename"].as_array().filter(|p|p.len()==2){
+            sqlx::query("UPDATE Attendance SET payload=json_set(payload,'$.teacher',?) WHERE teacher=?")
+                .bind(pair[1].as_str()).bind(pair[0].as_str()).execute(&mut *tx).await.map_err(err)?;
+        }
+    }else{
+        save!("Members");
+        save!("Receipts");
+        save!("Attendance");
+    }
     save!("Staff");
     save!("Courses");
     save!("Users");
     save!("Enquiries");
-    save!("Receipts");
-    save!("Attendance");
     save!("StaffAttendance");
     save!("Company");
     save!("Sales");
@@ -209,6 +284,30 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn compact_registration(){
+        tauri::async_runtime::block_on(async {
+            let mut db=open(std::path::Path::new(":memory:")).await.unwrap();
+            write(&mut db,json!({"version":1}),json!({"Members":[{"id":"1","photo":"data:abc"}]}),-1).await.unwrap();
+            let patch=json!({"_partial":true,"Members":[{"id":"2","photo":"data:def"}],"Receipts":[{"id":"20","mid":"2","payments":[],"member":{"photo":"data:def"}}]});
+            write(&mut db,json!({"version":2}),patch,1).await.unwrap();
+            let light=read_mode(&mut db,true).await.unwrap().unwrap();
+            assert_eq!(light["tables"]["Members"][0]["photo"],"local-photo:2");
+            assert!(light["tables"]["Receipts"][0]["member"]["photo"].is_null());
+            assert!(light["tables"]["Attendance"].is_null());
+            assert_eq!(light["tables"]["VisitStats"],json!([]));
+            let edit=json!({"_partial":true,"Members":[{"id":"2","photo":"local-photo:2","name":"Edited"}],"Receipts":[{"id":"20","mid":"2","payments":[{"paid":10}]}]});
+            write(&mut db,json!({"version":3}),edit,2).await.unwrap();
+            let full=read(&mut db).await.unwrap().unwrap();
+            assert_eq!(full["tables"]["Members"][0]["photo"],"data:def");
+            assert_eq!(full["tables"]["Members"][1]["photo"],"data:abc");
+            assert_eq!(full["tables"]["Receipts"][0]["payments"][0]["paid"],10);
+            sqlx::query(r#"UPDATE Receipts SET payload=json_set(payload,'$.payments',json('[{"date":"2026-01-01","paid":15},{"date":"2026-01-01","paid":25}]'))"#).execute(&mut db).await.unwrap();
+            let report=collections(&mut db,"2026-01-02").await.unwrap();
+            assert_eq!(report[0]["paise"],4000);
+            assert_eq!(report[0]["count"],2);
+        });
+    }
     #[test]
     fn storage_roundtrip() {
         tauri::async_runtime::block_on(async {

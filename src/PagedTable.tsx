@@ -24,14 +24,16 @@ function pageNumbers(current: number, total: number) {
 }
 
 export default function PagedTable<T extends {id?: string | number}>({
-  headers, rows, cells, cards,
+  headers, rows, cells, cards, remote,
 }: {
+  remote?: {page:number;total:number;setPage:(n:number)=>void;all:()=>Promise<T[]>};
   cards?: (row:T)=>ReactNode;
   headers: string[];
   rows: T[];
   cells: (row: T) => ReactNode[];
 }) {
-  const [page, setPage] = useState(1);
+  const [localPage, setLocalPage] = useState(1);
+  const {page,setPage}=remote??{page:localPage,setPage:setLocalPage};
   const [printing, setPrinting] = useState(false);
   useEffect(() => {
     const before = () => flushSync(() => setPrinting(true));
@@ -44,9 +46,9 @@ export default function PagedTable<T extends {id?: string | number}>({
     };
   }, []);
   const size = 8;
-  const pages = Math.ceil(rows.length / size);
+  const pages = Math.ceil((remote?.total??rows.length) / size);
   const current = Math.min(page, Math.max(1, pages));
-  if (current !== page) setPage(current);
+  if (!remote && current !== page) setPage(current);
   const start = (current - 1) * size;
   const [saving,setSaving] = useState(false);
   const [saved,setSaved] = useState("");
@@ -56,7 +58,7 @@ export default function PagedTable<T extends {id?: string | number}>({
     setSaving(true);
     try {
       const {default: writeExcel} = await import("write-excel-file");
-      const values = rows.map(row=>{
+      const values = (remote?await remote.all():rows).map(row=>{
         const fields = cells(row);
         return columns.map(({i})=>exportValue(fields[i]));
       });
@@ -95,7 +97,7 @@ export default function PagedTable<T extends {id?: string | number}>({
     <div className="table-pan" tabIndex={0}>
     <table>
       <thead><tr>{headers.map((h,i) => <th key={i} data-action={!h||h==="Actions"}>{h || "Actions"}</th>)}</tr></thead>
-      <tbody>{(printing ? rows : rows.slice(start,start + size)).map((row,i) =>
+      <tbody>{(printing || remote ? rows : rows.slice(start,start + size)).map((row,i) =>
         <tr key={row.id ?? i}>{cells(row).map((value,j) => <td key={j} data-action={!headers[j]||headers[j]==="Actions"}>{value}</td>)}</tr>
       )}</tbody>
     </table></div>}

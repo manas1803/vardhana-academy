@@ -55,3 +55,13 @@ Open Administration > Backup & Restore as an administrator on Windows. The first
 To make an immediate snapshot, enter the current administrator password and click Create backup. To recover, close other instances, choose Restore on the required row, enter the current administrator password and confirm. This replaces the entire workspace, including user accounts, from the selected file. A verified before-restore file is written to the default local folder first. Use the credentials from the restored copy to sign in again. Automatic WhatsApp delivery pauses and pending jobs are skipped to avoid sending stale messages. Check credentials and settings before enabling delivery again.
 
 Only restore trusted, app-generated backups. To use a copy from a different folder, place it in the configured backup folder with its original Vardhana_*.sqlite3 name and refresh the list. If the app cannot open the live database, follow the closed-app transfer steps above with a verified copy and preserve the damaged database separately. The backup folder preference belongs to this Windows installation.
+
+## Desktop performance and verification
+
+On opening an existing workspace, SQLite creates missing indexes automatically. Member check-in validates the MID, card, date and eligible receipts inside a transaction. Only matching receipts are counted against attendance. A successful scan inserts one visit, advances the workspace counters and runs the existing message trigger atomically. A stale workspace or failed insert rolls back the transaction.
+
+The desktop loads attendance summaries instead of visit history at startup. Members and Attendance request pages of eight rows. Excel export requests all matching rows. Slot overview requests a day and prior usage counts. Instructor report requests the selected date range. Sales report requests daily collections grouped by source and executive, with separate transaction counts.
+
+Member profiles without image data and enrollment details remain in memory for lookups and forms. Photos are requested for visible profiles and cards. New portrait uploads use JPEG at up to 640 pixels on the longest side. Existing photos are preserved. Smaller tables including staff attendance still use the in-memory list workflow. Browser previews use IndexedDB.
+
+From the repository root, run `cargo test --offline --manifest-path src-tauri/Cargo.toml --lib visits::tests -- --nocapture` for the synthetic SQLite test. Its timing is for a transaction on an open in-memory connection. It excludes disk, scanner, IPC and UI latency. With the preview running at QA_URL or localhost port 5188, `node .qa/compact.cjs` tests paging, export and repeated scans against a simulated desktop bridge.

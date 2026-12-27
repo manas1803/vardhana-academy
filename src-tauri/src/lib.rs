@@ -1,3 +1,4 @@
+mod visits;
 mod receipts;
 mod backups;
 mod storage;
@@ -16,6 +17,11 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             storage::load_local,
+            storage::collection_totals,
+            visits::check_in,
+            visits::history,
+            visits::member_photo,
+            visits::remove_visit,
             backups::manage_backups,
             documents::export_documents,
             documents::save_excel,

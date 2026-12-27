@@ -16,7 +16,7 @@ import {QRCodeCanvas} from "qrcode.react";
 import TemplatesEditor, {message as waMessage} from "./TemplatesEditor";
 import WhatsApp, { openChat } from "./WhatsApp";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { get, update } from "idb-keyval";
 import { QRCodeSVG } from "qrcode.react";
 import lightLogo from "./vardhana-light.jpg";
@@ -46,6 +46,7 @@ type DB = {
   tables: Record<string, Row[]>;
 };
 const key = "academy-v11";
+const emptyRows:Row[]=[];
 async function openWorkspace(): Promise<DB> {
   if (!isTauri()) return (await get<DB>(key)) || initial;
   const saved = await invoke<DB | null>("load_local");
@@ -59,7 +60,7 @@ async function openWorkspace(): Promise<DB> {
     if (!concurrent) throw error;
     return concurrent;
   }
-  return migrated;
+  return (await invoke<DB | null>("load_local")) || migrated;
 }
 function availableUserLogin(users: Row[]) {
   const taken = new Set(users.map(user => user.login?.toUpperCase()));
@@ -157,10 +158,27 @@ async function digest(password: string, salt: string) {
     ),
   );
 }
-function Picture({
+function usePhoto(src?:string){
+  const [loaded,set]=useState<{key:string;value:string}>();
+  const local=src?.startsWith("local-photo:");
+  useEffect(()=>{
+    if(!src||!local)return;
+    let live=true;
+    invoke<string>("member_photo",{mid:src.slice(12)}).then(value=>{if(live)set({key:src,value})})
+      .catch(()=>{if(live)set({key:src,value:""})});
+    return ()=>{live=false};
+  },[src,local]);
+  return local ? loaded?.key===src ? loaded?.value : undefined : src;
+}
+function Portrait({src}:{src:string}){
+  const value=usePhoto(src);
+  return value?<img alt="" src={value}/>:null;
+}
+function Picture({logo=false,
   src,
   save,
 }: {
+  logo?:boolean;
   src: string;
   save: (value: string) => void;
 }) {
@@ -198,12 +216,12 @@ function Picture({
     c.width = w * scale;
     c.height = h * scale;
     c.getContext("2d")!.drawImage(el, 0, 0, c.width, c.height);
-    save(c.toDataURL("image/png"));
+    save(logo?c.toDataURL("image/png"):c.toDataURL("image/jpeg",0.82));
     set(false);
   }
   return (
     <div>
-      {src && <img src={src} />}
+      {src && <Portrait src={src} />}
       <input
         type="file"
         accept="image/*"
@@ -273,10 +291,46 @@ export default function App() {
     const timer = setInterval(() => setDB((d) => d && { ...d }), 60000);
     return () => clearInterval(timer);
   }, []);
+  const compact=!!db?.tables.VisitStats;
+  const indexes=useMemo(()=>{
+    const result:Record<string,Map<string,Row>>={};
+    for(const key of ["Members","Receipts","Staff","Courses"]){
+      result[key]=new Map((db?.tables[key]||[]).map(r=>[r.id,r]));
+    }
+    return result;
+  },[db?.tables.Members,db?.tables.Receipts,db?.tables.Staff,db?.tables.Courses]);
+  const printMember=mode==="print"?indexes.Members.get(indexes.Receipts.get(f.receipt)?.mid):undefined;
+  const printPhoto=usePhoto(printMember?.photo);
+  const printable=useMemo(()=>printMember?{...printMember,photo:printPhoto}:undefined,[printMember,printPhoto]);
+  const slot=page==="Slot overview";
+  const directory=page==="Members" && !mode;
+  const historyOpen=compact && uid && (directory||page==="Attendance"&&mode!=="station"||slot||page==="Instructor report");
+  const period={from:slot?f.day||today:from,to:slot?f.day||today:to,q:page==="Attendance"||directory?q:"",slot,directory,uid,filter:directory?filter:""};
+  const scope=JSON.stringify([page,period,uid]);
+  const [position,move]=useState({scope:"",page:1});
+  const number=position.scope===scope?position.page:1;
+  const historyKey=JSON.stringify([scope,number,db?.version]);
+  const [history,setHistory]=useState<{key:string;rows:Row[];prior:Record<string,number>;total:number;error?:string}>();
+  const fetchHistory=async(n:number)=>{
+    const result=await invoke<{ids?:string[];rows:Row[];prior:Record<string,number>;total:number}>("history",{request:{...period,page:n}});
+    if(result.ids)result.rows=result.ids.map(id=>indexes.Members.get(id)).filter((r):r is Row=>!!r);
+    return result;
+  };
+  useEffect(()=>{
+    if(!historyOpen)return;
+    let live=true;
+    fetchHistory(page==="Attendance"||directory?number:0).then(result=>{
+      if(!live)return;
+      if((page==="Attendance"||directory) && number>Math.max(1,Math.ceil(result.total/8)))move({scope,page:1});
+      else setHistory({key:historyKey,...result});
+    }).catch(e=>{if(live)setHistory({key:historyKey,rows:[],prior:{},total:0,error:String(e)})});
+    return ()=>{live=false};
+  },[historyKey,historyOpen]);
+  const currentHistory=history?.key===historyKey?history:undefined;
   if (!db) return error ? <p role="alert">{error}</p> : null;
   const data = db,
-    rows = (k: string): Row[] => data.tables[k] || [],
-    find = (k: string, id: string) => rows(k).find((r) => r.id === id);
+    rows = (k: string): Row[] => data.tables[k] || emptyRows,
+    find = (k: string, id: string) => indexes[k]?indexes[k].get(id):rows(k).find((r) => r.id === id);
   const users = rows("Users"),
     user = find("Users", uid),
     admin = user?.role === "Admin",
@@ -336,7 +390,15 @@ export default function App() {
     try {
       if (isTauri()) {
         const { tables, ...meta } = next;
-        await invoke("save_local", { meta, changes, expected: data.version });
+        const delta:Record<string,unknown>={...changes};
+        if(compact){
+          delta._partial=true;
+          for(const k of ["Members","Receipts"])if(changes[k])
+            delta[k]=changes[k].filter(r=>indexes[k].get(r.id)!==r);
+          if(changes.Staff && f.id && staffId && staffId!==f.id && changes.Staff.some(r=>r.id===staffId))
+            delta._staffRename=[f.id,staffId];
+        }
+        await invoke("save_local", { meta, changes:delta, expected: data.version });
       } else await update<DB>(key, (old) => {
         if ((old?.version || 0) !== data.version) throw Error();
         return next;
@@ -363,7 +425,9 @@ export default function App() {
     byReceipt.get(a.receipt)!.push(a);
   }
   const visits = (r: Row) => byReceipt.get(r.id) || [];
-  const remaining = (r: Row) => r.sessions - visits(r).length;
+  const counts=new Map(rows("VisitStats").filter(a=>a.receipt).map(a=>[a.receipt,a]));
+  const visitCount=(r:Row):number=>compact?counts.get(r.id)?.used??0:visits(r).length;
+  const remaining = (r: Row) => r.sessions - visitCount(r);
   const status = (r: Row) =>
     r.cancel
       ? r.voided?"Voided":r.refund?"Refunded":"Cancelled"
@@ -426,7 +490,7 @@ export default function App() {
         ) : type === "area" ? (
           <textarea {...props} />
         ) : type === "photo" ? (
-          <Picture src={f[k]} save={(v) => patch({ [k]: v })} />
+          <Picture logo={page==="Company"} src={f[k]} save={(v) => patch({ [k]: v })} />
         ) : type === "tel" ? (
           <span className="phone-input">
             <span>+91</span>
@@ -812,6 +876,7 @@ export default function App() {
     const mid=m.id;
     const tables={...data.tables,Members:members.filter(x=>x.id!==mid),
       Receipts:rows("Receipts").filter(x=>x.mid!==mid),
+      ...(compact?{VisitStats:rows("VisitStats").filter(x=>x.mid!==mid)}:{}),
       Attendance:rows("Attendance").filter(x=>x.mid!==mid),
       BalanceHistory:rows("BalanceHistory").filter(x=>x.mid!==mid),
       Enquiries:enquiries.filter(x=>x.mid!==mid).map(x=>x.ref===mid?{...x,ref:undefined}:x)};
@@ -846,6 +911,15 @@ export default function App() {
       return alert(
         page==="Staff" ? "This staff member has enrollment, attendance or salary history." : "This course has linked records. You can deactivate the course instead.",
       );
+    if(compact && page==="Attendance"){
+      if(!confirm("Remove check-in for "+r.name+" on "+r.date+" "+r.inTime+" and restore one session?"))return;
+      S(true);
+      invoke<Row[]>("remove_visit",{uid,id:r.id,expected:data.version}).then(VisitStats=>{
+        setDB({...data,version:data.version+1,tables:{...data.tables,VisitStats}});
+        F({date:today});
+      }).catch(e=>alert(String(e))).finally(()=>S(false));
+      return;
+    }
     if (
       confirm(
         page === "Attendance"
@@ -922,7 +996,7 @@ export default function App() {
       {
         ...memberChanges(),
         Receipts: put("Receipts", r),
-        ...(!newRecord && selected
+        ...(!compact && !newRecord && selected
           ? {
               Attendance: rows("Attendance").map((a) =>
                 a.receipt === selected.id && !a.teacher
@@ -1029,7 +1103,7 @@ export default function App() {
     cells: (r: Row) => ReactNode[],
     filtered = false,
   ) {
-    const list = filtered
+    const list = filtered || (compact&&directory)
       ? rs
       : rs.filter((r) =>
           matchesSearch(
@@ -1045,7 +1119,9 @@ export default function App() {
         );
     return (
       <PagedTable key={[page,headers,q,from,to,filter].join("/")} headers={headers.split("|")}
-        rows={list} cells={cells} />
+        rows={list} cells={cells} remote={compact&&(page==="Attendance"||directory)?{
+          page:number,total:currentHistory?.total??0,setPage:n=>move({scope,page:n}),all:async()=>(await fetchHistory(0)).rows
+        }:undefined} />
     );
   }
   const titles: Record<string, string> = {
@@ -1114,7 +1190,8 @@ export default function App() {
     finally{S(false)}
   }
   function ticket(r: Row) {
-    const m = person(r);
+    const m = printable??person(r);
+    if(printMember?.photo && printPhoto===undefined)return <p>Loading member card...</p>;
     const paid = sum(r.payments,"paid");
     const paidSplit = paymentAmounts(paid,0,Number(r.rate || 0));
     let prior = 0;
@@ -1214,6 +1291,30 @@ export default function App() {
     }
     if (scanned !== undefined && !/^VA-\d+-\d+$/.test(code))
       return fail("Use a Vardhana member or staff QR code.");
+    if(compact){
+      const match=/^VA-(\d+)-(\d+)$/.exec(code);
+      const request={mid:match?.[1]??code,card:match?.[2],date,expected:data.version,now:Date.now(),receipt:scanned?undefined:f.receipt};
+      S(true);
+      invoke<{visit:Row;used:number;end:string}>("check_in",{request}).then(({visit,used,end})=>{
+        const left=visit.sessionsLeft;
+        const prev=counts.get(visit.receipt);
+        const stat={mid:visit.mid,receipt:visit.receipt,used,date:prev && prev.date>date?prev.date:date,
+          today:(prev?.today||0)+Number(date===today)};
+        const VisitStats=[stat,...rows("VisitStats").filter(x=>x.receipt!==visit.receipt)];
+        setDB({...data,version:data.version+1,next:data.next+1,tables:{...data.tables,VisitStats}});
+        report({kind:"success",title:"Check-in successful",detail:[
+          station?visit.name.split(" ")[0]:visit.name,station?"Valid until "+end:date,
+          left+(left===1?" session left":" sessions left")].join(" \u00b7 ")},{date});
+        if(!station&&!notify){A(date);B(date);Q("");}
+      }).catch(e=>{
+        if(String(e)==="Multiple courses available"){
+          if(notify||station)return fail("Multiple courses available. Select a receipt in Attendance.");
+          return report({kind:"error",title:"Multiple courses available",detail:"Select the receipt for this session."},{code});
+        }
+        fail(String(e));
+      }).finally(()=>S(false));
+      return;
+    }
     const mid = scanMember(code);
     if (!mid || !find("Members",mid)) return fail("Member not found. Check the code or contact reception.");
     if (inactiveIds.has(mid)) return fail("This member is inactive. Contact reception.");
@@ -1254,7 +1355,7 @@ export default function App() {
     }, {}, ()=>fail("Could not save attendance. Ask reception to reopen the app."));
   }
   const receiptIndex = new Map(ledger.map(r => [r.id, r]));
-  const validVisits = rows("Attendance").filter(a =>
+  const validVisits = compact ? currentHistory?.rows??[] : rows("Attendance").filter(a =>
     a.receipt ? receiptIndex.has(a.receipt) : !!a.sourceCourse);
   const active = receipts.filter((r) => status(r) === "Active");
   const follow = enquiries.filter(
@@ -1304,7 +1405,7 @@ export default function App() {
       return groups.get(id)!;
     }
     rows("Timings").forEach(t=>group(t.name));
-    const used = new Map<string,number>();
+    const used = new Map<string,number>(Object.entries(currentHistory?.prior??{}));
     for(const a of validVisits) {
       if(a.date<day) {
         used.set(a.receipt,(used.get(a.receipt)||0)+1);
@@ -1442,8 +1543,10 @@ export default function App() {
     );
   }
   function screen(): ReactNode {
+    if(historyOpen && currentHistory?.error)return <p role="alert">Unable to load attendance. {currentHistory.error}</p>;
+    if(historyOpen && !currentHistory && !directory && page!=="Attendance")return <p>Loading attendance...</p>;
     if(mode==="correct" && admin && selected && !selected.cancel){
-      const r=selected, linked=visits(r).length;
+      const r=selected, linked=visitCount(r);
       const whole=f.entry==="whole";
       const payment=r.payments[Number(f.entry)];
       return <form className="receipt-adjust" onSubmit={e=>{
@@ -1520,7 +1623,7 @@ export default function App() {
           commit({Expenses:rows("Expenses").filter(x=>x.id!==entry.id)},()=>{});
         }}/>;
     if (page === "Sales report" && admin)
-      return <SalesReport today={today} academy={company.name} receipts={ledger}
+      return <SalesReport uid={compact?uid:undefined} receiptRows={data.tables.Receipts} today={today} academy={company.name} receipts={ledger}
         history={rows("BalanceHistory")} sales={rows("Sales")} expenses={rows("Expenses")}
         members={members} enquiries={enquiries} status={status} due={due} />;
     if (page === "Salary rates" && admin)
@@ -1544,7 +1647,8 @@ export default function App() {
       const customers = new Set(pending.map(r=>r.mid)).size;
       const week = shift(today,-6);
       const latest = new Map<string,string>();
-      for (const a of validVisits) {
+      const overviewVisits=compact?rows("VisitStats").filter(a=>a.receipt?receiptIndex.has(a.receipt):a.linked):validVisits;
+      for (const a of overviewVisits) {
         if (a.date <= today && a.date > (latest.get(a.mid)||"")) latest.set(a.mid,a.date);
       }
       const established = new Set(active.filter(r=>r.start < week).map(r=>r.mid));
@@ -1631,7 +1735,7 @@ export default function App() {
               ],
               [
                 "Attendance today",
-                validVisits.filter((a) => a.date === today).length,
+                compact?overviewVisits.reduce((n,a)=>n+(a.today||0),0):validVisits.filter((a) => a.date === today).length,
                 "Attendance",
               ],
               ["Enquiry follow-ups", follow.length, "Enquiries"],
@@ -1725,7 +1829,7 @@ export default function App() {
         <ul>
           <li>{linked.length} enrollment receipts, including cancelled receipts</li>
           <li>{linked.reduce((n,r)=>n+r.payments.length,0)} receipt payments and {count("BalanceHistory")} historical payments</li>
-          <li>{count("Attendance")} attendance records</li>
+          <li>{compact?rows("VisitStats").filter(a=>a.mid===member.id).reduce((n,a)=>n+a.used,0):count("Attendance")} attendance records</li>
           <li>{count("Enquiries")} linked enquiries</li>
         </ul>
         <p>Linked message history and imported source rows will also be removed. Existing backups, spreadsheets and exported PDFs will remain.</p>
@@ -1859,7 +1963,7 @@ export default function App() {
           )}
           {grid(
             ["ID", "Name", ...(page === "Members" ? ["End date", "Balance", "Status"] : []), ...keys, ...(photos?["Photo"]:[]), "Actions"].join("|"),
-            rows(page).filter(
+            compact&&directory ? currentHistory?.rows??[] : rows(page).filter(
               (r) =>
                 page==="Members" ? (admin ? (!filter || !!r.inactive===(filter==="inactive")) : !r.inactive) :
                 page !== "Enquiries" ||
@@ -1878,7 +1982,7 @@ export default function App() {
               ...keys.map((k) =>
                 k === "course" ? find("Courses", r.course)?.name : r[k],
               ),
-              ...(photos ? [r.photo && <img alt="" src={r.photo}/>]:[]),
+              ...(photos ? [r.photo && <Portrait src={r.photo}/>]:[]),
               <>
                 {page === "Members" && (
                   <>
@@ -2146,7 +2250,7 @@ export default function App() {
       );
     }
     if (page === "Attendance") {
-      const list = validVisits.filter(
+      const list = compact?validVisits:validVisits.filter(
         (a) =>
           within(a.date) &&
           matchesSearch(
@@ -2156,10 +2260,11 @@ export default function App() {
             a.receipt,
           ),
       );
+      const scannedMid=scanMember(f.code?.trim().toUpperCase() || "");
       const choices = receipts.filter(
         (r) =>
           !inactiveIds.has(r.mid) &&
-          r.mid === scanMember(f.code?.trim().toUpperCase() || "") &&
+          r.mid === scannedMid &&
           remaining(r) &&
           r.start <= f.date &&
           r.end >= f.date,
@@ -2186,7 +2291,7 @@ export default function App() {
           {f.result && <ScanFeedback result={f.result}/>}
           <div className="attendance-heading history-title">
             <h2>Attendance history</h2>
-            <span>{list.length} {list.length===1 ? "walk-in" : "walk-ins"}</span>
+            <span>{currentHistory?.total??list.length} {(currentHistory?.total??list.length)===1 ? "walk-in" : "walk-ins"}</span>
           </div>
           <div className="history-filters">
             <label>Search members<div><Search size={16}/>{search}</div></label>
@@ -2292,7 +2397,7 @@ export default function App() {
           {teacher}
           {timingOptions()}
           {field("end", "End date", "date", false, {
-            min: [selected.start, ...visits(selected).map((a) => a.date)]
+            min: [selected.start, counts.get(selected.id)?.date||"", ...visits(selected).map((a) => a.date)]
               .sort()
               .pop(),
           })}
