@@ -72,7 +72,13 @@ pub(crate) fn path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String>
 
 #[tauri::command]
 pub async fn load_local(app: tauri::AppHandle) -> Result<Option<Value>, String> {
-    read(&mut open(&path(&app)?).await?).await
+    let file = path(&app)?;
+    let mut db = open(&file).await?;
+    let state = read(&mut db).await?;
+    if state.is_some() {
+        crate::backups::daily(&mut db, &file).await;
+    }
+    Ok(state)
 }
 async fn read(db: &mut SqliteConnection) -> Result<Option<Value>, String> {
     let mut tx = db.begin().await.map_err(err)?;

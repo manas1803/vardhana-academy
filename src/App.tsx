@@ -1,3 +1,4 @@
+import Backups from "./Backups";
 import SaleTicket from "./SaleTicket";
 import {Attachment,ImageDraft} from "./TemplateImage";
 import { ScanLine, Search, Check } from "lucide-react";
@@ -249,6 +250,7 @@ function Picture({
   );
 }
 export default function App() {
+  const [backupWarning,warnBackup]=useState(false);
   const [channels, setChannels] = useState({wa:false});
   const [db, setDB] = useState<DB>(),
     [uid, login] = useState(""),
@@ -514,6 +516,10 @@ export default function App() {
         existing &&
         existing.hash === (await digest(f.password, existing.salt))
       ) {
+        if(existing.role==="Admin" && isTauri()) {
+          invoke<{warning?:string}>("manage_backups",{action:"list",uid:existing.id,password:"",value:"",expected:data.version})
+            .then(result=>warnBackup(!!result.warning)).catch(()=>warnBackup(true));
+        }
         login(existing.id);
         go("Overview");
       } else alert("Invalid user ID or password");
@@ -1418,6 +1424,7 @@ export default function App() {
         {report ? instructorReport() : slotOverview()}
       </div>;
     }
+    if (page === "Backup & Restore" && admin) return <Backups onSuccess={()=>warnBackup(false)} uid={uid} version={data.version} busy={busy} setBusy={S}/>;
     if (page === "WhatsApp templates" && admin) return <TemplatesEditor
       company={company} members={enabledMembers} receipts={receipts} staff={rows("Staff")} enquiries={enquiries}
       today={today} shift={shift} due={due} remaining={remaining} phone={permittedPhone} busy={busy}
@@ -1534,6 +1541,7 @@ export default function App() {
       const [task,list,headers,cells]=tasks.find(([name])=>name===f.desk) || tasks.find(([,rs])=>rs.length) || tasks[0];
       return (
         <>
+          {admin && backupWarning && <p role="alert">Check your backups. The automatic backup or folder check failed. {btn("Review backups",()=>go("Backup & Restore"))}</p>}
           <div className="overview-day">
             <div><strong>Today at the academy</strong>
               <div className="day-values">{[
@@ -2354,6 +2362,7 @@ export default function App() {
             "Staff",
             "Users",
             "Password",
+            "Backup & Restore",
           ],
           ["Academy settings", "Days", "Timings", "Ratings", "GST settings", "Salary rates", "WhatsApp settings", "WhatsApp templates"],
         ]

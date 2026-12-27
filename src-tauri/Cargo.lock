@@ -4173,6 +4173,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+ "tempfile",
  "tokio",
  "windows-sys 0.61.2",
 ]

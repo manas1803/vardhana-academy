@@ -47,3 +47,11 @@ The refreshed snapshot includes ten staff and ten sales services. The two staff 
 | PendingServices | 1 | Truncated service name with its visible price. |
 
 For a newly rebuilt spreadsheet snapshot, run `python database/import_reference.py database/Vardhana.sqlite3` from the project root with the private transcription beside the script. This creates a backup and skips an already imported supplement. The prepared snapshot already includes the supplement.
+
+## Backup and recovery
+
+Open Administration > Backup & Restore as an administrator on Windows. The first launch each day with an existing admin account makes a verified SQLite snapshot in %LOCALAPPDATA%\com.vardhana.academy\Backups. The default folder retains 30 automatic copies plus manual and pre-restore files. The Overview warns administrators when a daily backup fails. Custom folders must already exist and are not pruned. Changing the destination creates a copy in it and leaves existing backups where they were. Use the default folder by saving a blank folder path. Protect these files as carefully as the live database and keep a separate off-device copy.
+
+To make an immediate snapshot, enter the current administrator password and click Create backup. To recover, close other instances, choose Restore on the required row, enter the current administrator password and confirm. This replaces the entire workspace, including user accounts, from the selected file. A verified before-restore file is written to the default local folder first. Use the credentials from the restored copy to sign in again. Automatic WhatsApp delivery pauses and pending jobs are skipped to avoid sending stale messages. Check credentials and settings before enabling delivery again.
+
+Only restore trusted, app-generated backups. To use a copy from a different folder, place it in the configured backup folder with its original Vardhana_*.sqlite3 name and refresh the list. If the app cannot open the live database, follow the closed-app transfer steps above with a verified copy and preserve the damaged database separately. The backup folder preference belongs to this Windows installation.

@@ -1,0 +1,11 @@
+.backups {max-width:960px;overflow-wrap:anywhere}
+.backup-banner,.backup-actions {display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:18px}
+.backup-actions {align-items:end;margin-top:16px}
+.backup-actions label,.backup-banner div {flex:1 1 270px}
+.backup-banner,.backup-confirm {background:#e8f7f5;border-radius:14px;padding:20px;color:#085e5a}
+.backup-confirm,.backups [role=alert] {background:#fff0ec;color:#922c22;padding:16px;border-radius:12px}
+.backups [role=status] {color:#07675f}
+.backups p {font-size:14px;line-height:1.55}
+.backup-banner p {margin:6px 0 0}
+.backups summary {cursor:pointer;color:#06766f;font-weight:600}
+.backups button svg {vertical-align:middle}

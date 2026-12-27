@@ -526,7 +526,8 @@ const { chromium } = require("playwright-core");
     await p.getByText("Total & print", { exact: false }).click();
     await p.locator(".paper").waitFor();
     const ticket=p.locator(".sale-ticket");
-    await ticket.locator("svg rect").first().waitFor();
+    await ticket.getByText(/Ticket No[.] T-/).waitFor();
+    if(await ticket.locator("svg").count()) throw Error("Unexpected sale barcode");
     const original=p.viewportSize();
     await p.emulateMedia({media:"print"});
     for(const width of [219,302]){
@@ -628,7 +629,7 @@ const { chromium } = require("playwright-core");
         Sales: admin ? ["Daily sales", "Sales report", "Sales services", "Expenses"] : ["Daily sales"],
       };
       if (admin) {
-        expected.Administration = ["Company profile", "Add Course Name", "Staff registration", "User registration", "Change password"];
+        expected.Administration = ["Company profile", "Add Course Name", "Staff registration", "User registration", "Change password", "Backup & Restore"];
         expected["Academy settings"] = ["Instructor days", "Instructor timings", "Ratings", "GST settings", "Salary rates", "WhatsApp settings", "WhatsApp templates"];
       }
       const actual = await p.locator("aside small").evaluateAll(labels =>

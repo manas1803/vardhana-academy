@@ -21,18 +21,11 @@ pub async fn delete_member(
     remove(&mut db, &mid, &uid, &password, expected).await
 }
 
-async fn remove(
-    db: &mut SqliteConnection,
-    mid: &str,
-    uid: &str,
-    password: &str,
-    expected: i64,
-) -> Result<(), String> {
-    let mut tx = db.begin().await.map_err(err)?;
+pub(crate) async fn verify_admin(db: &mut SqliteConnection, uid: &str, password: &str) -> Result<(), String> {
     let invalid = "Incorrect administrator password.";
     let admin: String = sqlx::query_scalar("SELECT payload FROM Users WHERE id=? AND role='Admin'")
         .bind(uid)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(db)
         .await
         .map_err(err)?
         .ok_or(invalid)?;
@@ -53,6 +46,18 @@ async fn remove(
     )
     .map_err(|_| invalid)?;
 
+    Ok(())
+}
+
+async fn remove(
+    db: &mut SqliteConnection,
+    mid: &str,
+    uid: &str,
+    password: &str,
+    expected: i64,
+) -> Result<(), String> {
+    let mut tx = db.begin().await.map_err(err)?;
+    verify_admin(&mut tx, uid, password).await?;
     let changed=sqlx::query("UPDATE workspace SET meta=json_set(meta,'$.version',?+1) WHERE id=1 AND json_extract(meta,'$.version')=?")
         .bind(expected).bind(expected).execute(&mut *tx).await.map_err(err)?;
     if changed.rows_affected() != 1 {

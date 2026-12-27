@@ -1,3 +1,4 @@
+mod backups;
 mod storage;
 mod documents;
 mod members;
@@ -14,6 +15,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             storage::load_local,
+            backups::manage_backups,
             documents::export_documents,
             documents::save_excel,
             members::delete_member,
