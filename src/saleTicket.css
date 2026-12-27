@@ -6,8 +6,7 @@
 }
 .sale-heading,.sale-thanks {text-align:center;font-size:9pt}
 .academy .sale-heading h2 {margin:1.5mm 0;font-size:12pt;line-height:1.15;color:black}
-.sale-heading strong {display:block;font-size:12pt;border-top:1px solid;margin-top:2mm;padding-top:2mm}
-.sale-heading svg {display:block;width:100%;max-width:59mm;height:auto;margin:1.5mm auto}
+.sale-heading strong {display:block;margin-bottom:1.5mm;font-size:12pt;border-top:1px solid;margin-top:2mm;padding-top:2mm}
 .sale-heading,.sale-item,.sale-total {break-inside:avoid}
 .sale-heading {padding-bottom:2mm;break-after:avoid}
 .sale-item {border-top:1px dashed;padding:1.5mm 0}
