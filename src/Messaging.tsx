@@ -118,7 +118,7 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean})=>void}) {
       rows={report?.log.filter(r=>tab==="all"||tab===r.state) ?? []}
       cells={r=>[r.created,r.channel,r.kind,r.receipt,"••••"+r.last,r.state,r.result,
         <>{["failed","unknown","retry"].includes(r.state) && <button disabled={busy} onClick={()=>{
-          if (r.state!=="unknown" || confirm("Only retry after checking the provider. This could send a duplicate.")) void run("retry",r.id);
+          if (r.state!=="unknown" || confirm("Have you verified with the provider that this message was not accepted or delivered? Retry only if confirmed.")) void run("retry",r.id);
         }}>Retry</button>}
         {["failed","unknown","retry","queued"].includes(r.state) && <button disabled={busy} onClick={()=>void run("cancel",r.id)}>Cancel</button>}</>]} />
     <small>Up to 200 messages, with pending items first</small>

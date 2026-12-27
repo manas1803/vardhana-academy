@@ -58,6 +58,31 @@ BEGIN
  AND (json_extract(NEW.payload,'$.sessionsLeft') IN (0,4)
       OR json_extract(NEW.payload,'$.sessionsLeft')=r.sessions-1);
 END;
+-- A separate trigger installs on existing databases too. It only updates a
+-- previously invalidated row, so trigger execution order does not matter.
+CREATE TRIGGER IF NOT EXISTS restore_session_reminder AFTER INSERT ON Attendance
+WHEN NEW.receipt IS NOT NULL AND json_extract(NEW.payload,'$.sourceCourse') IS NULL
+ AND json_extract(NEW.payload,'$.sessionsLeft') BETWEEN 0 AND 4
+BEGIN
+ UPDATE outbox SET state='queued',attempts=0,next_attempt=0,result=NULL,created=unixepoch()
+ WHERE receipt=NEW.receipt AND event='milestone' AND channel='WhatsApp'
+ AND kind=CASE WHEN json_extract(NEW.payload,'$.sessionsLeft')=0 THEN 'finished' ELSE 'low' END
+ AND state='skipped'
+ AND (result='No longer applicable' -- older queue workers used this generic reason
+      OR (kind='low' AND result='Low session alert outdated')
+      OR (kind='finished' AND result='Sessions restored'))
+ AND EXISTS(SELECT 1 FROM automatic_channels WHERE channel='WhatsApp')
+ AND EXISTS(
+   SELECT 1 FROM Members m JOIN Receipts r ON r.mid=m.id
+   WHERE m.id=NEW.mid AND r.id=NEW.receipt AND m.phone=outbox.phone
+   AND NOT coalesce(json_extract(m.payload,'$.inactive'),0)
+   AND NOT coalesce(json_extract(r.payload,'$.cancel'),0)
+   AND (json_extract(NEW.payload,'$.sessionsLeft') IN (0,4)
+        OR json_extract(NEW.payload,'$.sessionsLeft')=r.sessions-1)
+   AND r.sessions-(SELECT count(*) FROM Attendance WHERE receipt=r.id)
+       =json_extract(NEW.payload,'$.sessionsLeft')
+ );
+END;
 CREATE TRIGGER IF NOT EXISTS withdraw_permission AFTER UPDATE ON Members
 BEGIN
  UPDATE outbox SET state='skipped',result='Contact changed'
@@ -66,7 +91,7 @@ BEGIN
 END;
 CREATE VIEW IF NOT EXISTS message_context AS
  WITH jobs AS (
- SELECT o.id,o.kind,o.phone,o.attempts,o.receipt,r.mid,m.name,c.name AS course,
+ SELECT o.id,o.kind,o.phone,o.attempts,o.receipt,r.mid,m.name,c.name AS course,r.sessions AS package_sessions,
  r.sessions-(SELECT count(*) FROM Attendance a WHERE a.receipt=r.id) AS remaining,
  CASE WHEN m.phone IS NOT o.phone OR json_extract(m.payload,'$.inactive') THEN 'Member or contact changed'
  WHEN json_extract(r.payload,'$.cancel') THEN 'Cancelled enrollment' END AS invalid
@@ -74,7 +99,7 @@ CREATE VIEW IF NOT EXISTS message_context AS
  JOIN Courses c ON c.id=r.course WHERE o.kind IN ('low','finished') AND o.state IN ('queued','sending','retry'))
  SELECT id,kind,phone,attempts,receipt,mid,name,course,remaining,
  CASE WHEN invalid IS NOT NULL THEN invalid
- WHEN kind='low' AND remaining NOT BETWEEN 1 AND 4 THEN 'Low session alert outdated'
+ WHEN kind='low' AND (remaining NOT BETWEEN 1 AND 4 OR remaining=package_sessions) THEN 'Low session alert outdated'
  WHEN kind='finished' AND remaining<>0 THEN 'Sessions restored' END AS skip
  FROM jobs
  UNION ALL

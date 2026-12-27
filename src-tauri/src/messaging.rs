@@ -398,6 +398,16 @@ async fn finish(db: &mut SqliteConnection, j: &Value, outcome: Outcome) -> Resul
         Ok(id) => ("accepted", id),
         Err(e) => e,
     };
+    // A rescan may have arrived while a stale job was claimed. Recheck
+    // atomically before applying a skip. No provider request was made.
+    if state=="skipped" && matches!(detail.as_str(),"Low session alert outdated"|"Sessions restored") {
+        sqlx::query("UPDATE outbox SET
+            state=CASE WHEN ctx.skip IS NULL THEN 'queued' ELSE 'skipped' END,
+            result=ctx.skip,next_attempt=0,attempts=max(0,outbox.attempts-1)
+            FROM message_context ctx WHERE outbox.id=ctx.id AND outbox.id=? AND outbox.state='sending'")
+            .bind(j["id"].as_i64()).execute(db).await.map_err(err)?;
+        return Ok(());
+    }
     let attempts = j["attempts"].as_i64().unwrap_or(1);
     if state == "retry" && attempts >= 12 {
         state = "failed"
@@ -407,6 +417,14 @@ async fn finish(db: &mut SqliteConnection, j: &Value, outcome: Outcome) -> Resul
  .bind(state).bind(detail).bind(wait).bind(j["id"].as_i64()).execute(db).await.map_err(err)?;
     Ok(())
 }
+async fn skip_outdated(db: &mut SqliteConnection) -> Result<(), String> {
+    sqlx::query("UPDATE outbox SET state='skipped', result=ctx.skip
+        FROM message_context ctx WHERE outbox.id=ctx.id
+        AND outbox.state IN ('queued','retry') AND ctx.skip IS NOT NULL")
+        .execute(db).await.map_err(err)?;
+    Ok(())
+}
+
 async fn tick(db: &mut SqliteConnection, client: &Client) -> Result<(), String> {
     let enabled: i64 = sqlx::query_scalar("SELECT count(*) FROM automatic_channels")
         .fetch_one(&mut *db)
@@ -416,7 +434,7 @@ async fn tick(db: &mut SqliteConnection, client: &Client) -> Result<(), String> 
         return Ok(());
     }
     sqlx::query("UPDATE outbox SET state='unknown',result='Interrupted. Check provider before retrying' WHERE state='sending' AND next_attempt<unixepoch()").execute(&mut *db).await.map_err(err)?;
-    sqlx::query("UPDATE outbox SET state='skipped',result='No longer applicable' WHERE state IN ('queued','retry') AND id IN (SELECT id FROM message_context WHERE skip IS NOT NULL)").execute(&mut *db).await.map_err(err)?;
+    skip_outdated(db).await?;
     for _ in 0..20 {
         let cfg = config(db).await?;
         validate(&cfg)?;
@@ -468,6 +486,82 @@ mod tests {
         let bytes = protect(b"synthetic-test-key", true).unwrap();
         assert_ne!(bytes, b"synthetic-test-key");
         assert_eq!(protect(&bytes, false).unwrap(), b"synthetic-test-key");
+    }
+
+    #[test]
+    fn restored_milestones() {
+        tauri::async_runtime::block_on(async {
+            for (kind, left) in [("low",4),("finished",0),("low",2)] {
+                let mut db = open(std::path::Path::new(":memory:")).await.unwrap();
+                sqlx::raw_sql(r#"
+                    INSERT INTO automatic_channels VALUES('WhatsApp');
+                    INSERT INTO Members(payload) VALUES('{"id":"1","phone":"+919876543210"}');
+                    INSERT INTO Courses(payload) VALUES('{"id":"1","name":"Swim"}');
+                "#).execute(&mut db).await.unwrap();
+                sqlx::query("INSERT INTO Receipts(payload) VALUES(?)")
+                    .bind(json!({"id":"42","mid":"1","course":"1","sessions":left+1}).to_string())
+                    .execute(&mut db).await.unwrap();
+                let row=json!({"id":"7","mid":"1","receipt":"42","date":"2026-01-01","sessionsLeft":left}).to_string();
+                async fn insert(db:&mut SqliteConnection,row:&str){
+                    sqlx::query("INSERT INTO Attendance(payload) VALUES(?)").bind(row).execute(db).await.unwrap();
+                }
+                async fn undo(db:&mut SqliteConnection){
+                    sqlx::query("DELETE FROM Attendance WHERE id='7'").execute(db).await.unwrap();
+                }
+                async fn state(db:&mut SqliteConnection)->String{
+                    let rows:Vec<String>=sqlx::query_scalar("SELECT state FROM outbox").fetch_all(db).await.unwrap();
+                    assert_eq!(rows.len(),1);
+                    rows[0].clone()
+                }
+                insert(&mut db,&row).await;
+                let job=claim(&mut db).await.unwrap().unwrap();
+                assert_eq!(job["kind"],kind);
+                finish(&mut db,&job,Err(("retry","Connection failed".into()))).await.unwrap();
+                undo(&mut db).await;
+                insert(&mut db,&row).await;
+                assert_eq!(state(&mut db).await,"retry");
+                assert!(claim(&mut db).await.unwrap().is_none());
+                undo(&mut db).await;
+                skip_outdated(&mut db).await.unwrap();
+                assert_eq!(state(&mut db).await,"skipped","{kind} at {left}");
+                insert(&mut db,&row).await;
+                let replacement=claim(&mut db).await.unwrap().unwrap();
+                assert_eq!(replacement["id"],job["id"]);
+                assert_eq!(replacement["remaining"],left);
+                assert_eq!(replacement["attempts"],1);
+                assert!(replacement["skip"].is_null());
+                finish(&mut db,&replacement,Ok("provider-id".into())).await.unwrap();
+                undo(&mut db).await;
+                insert(&mut db,&row).await;
+                assert_eq!(state(&mut db).await,"accepted");
+                assert!(claim(&mut db).await.unwrap().is_none());
+
+                for status in ["unknown","failed","sending","delivered","queued"] {
+                    sqlx::query("UPDATE outbox SET state=?").bind(status).execute(&mut db).await.unwrap();
+                    undo(&mut db).await;
+                    skip_outdated(&mut db).await.unwrap();
+                    insert(&mut db,&row).await;
+                    assert_eq!(state(&mut db).await,status);
+                }
+                for reason in ["Cancelled by administrator","Paused after restore","Contact changed","Messaging mode changed","No longer applicable"] {
+                    sqlx::query("UPDATE outbox SET state='skipped',result=?").bind(reason).execute(&mut db).await.unwrap();
+                    undo(&mut db).await;
+                    insert(&mut db,&row).await;
+                    assert_eq!(state(&mut db).await,if reason=="No longer applicable"{"queued"}else{"skipped"});
+                }
+                undo(&mut db).await;
+                let stale=claim(&mut db).await.unwrap().unwrap();
+                let reason=stale["skip"].as_str().unwrap().to_owned();
+                insert(&mut db,&row).await;
+                finish(&mut db,&stale,Err(("skipped",reason))).await.unwrap();
+                assert_eq!(state(&mut db).await,"queued");
+                undo(&mut db).await;
+                skip_outdated(&mut db).await.unwrap();
+                sqlx::query("DELETE FROM automatic_channels").execute(&mut db).await.unwrap();
+                insert(&mut db,&row).await;
+                assert_eq!(state(&mut db).await,"skipped","{kind} at {left}");
+            }
+        });
     }
 
     #[test]

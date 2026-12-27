@@ -62,6 +62,13 @@ pub(crate) async fn open(path: &std::path::Path) -> Result<SqliteConnection, Str
             DROP TABLE IF EXISTS automatic_channels;")
             .execute(&mut *tx).await.map_err(err)?;
     }
+    // Reinstall the view once, including on workspaces with the old milestone trigger.
+    let old_context: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='message_context' AND instr(sql,'package_sessions')=0)"
+    ).fetch_one(&mut *tx).await.map_err(err)?;
+    if old_context {
+        sqlx::query("DROP VIEW message_context").execute(&mut *tx).await.map_err(err)?;
+    }
     sqlx::raw_sql(include_str!("messaging.sql")).execute(&mut *tx).await.map_err(err)?;
     if !upgraded {
         sqlx::query("UPDATE outbox SET state='skipped',result='Previous messaging configuration retired' WHERE state IN ('sending','queued','retry','failed','unknown')")

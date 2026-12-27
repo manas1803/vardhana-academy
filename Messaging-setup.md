@@ -40,6 +40,8 @@ Example template bodies for approval
 
 Confirm permission to contact recipients before enabling. Test in an isolated workspace with a permitted number first. Saving automatic mode enables live delivery for all new qualifying records with valid Indian numbers. Provider charges may apply. Existing records are not messaged retroactively. Staff QR codes use the permanent numeric part of the ID even if the designation changes. Each member milestone is unique per receipt. Backdated attendance also counts. An alert that no longer matches the balance is skipped before dispatch. Deleting attendance cannot recall an already sent message.
 
+If attendance is deleted before a reminder is sent, a valid rescan at the same milestone reuses the skipped queue entry. This applies to the first drop below five and to zero sessions. Pending retries keep their schedule. Accepted messages are never automatically resent. Manual cancellations and pauses after backup restoration stay skipped. For failed messages, correct the cause and use Retry. For unknown outcomes, first verify with the provider that the message was never accepted.
+
 Keep the app open with internet access. **WhatsApp settings** shows the latest 200 queue entries. Accepted means Meta acknowledged the request. Check provider delivery before retrying an unknown outcome. Returning to manual mode skips queued and retrying messages. Member enrollment PDF sharing stays manual in both modes.
 
 ## WhatsApp templates
