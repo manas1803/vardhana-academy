@@ -795,10 +795,7 @@ export default function App() {
       course,
       newMember: !!profile || !enabledMembers.length,
       ...profile,
-      start:
-        renewal && remaining(renewal) > 0 && renewal.end >= today
-          ? shift(renewal.end, 1)
-          : today,
+      start: today,
       teacher: renewal?.teacher,
       slot: renewal?.slot,
       days: renewal?.days,
@@ -911,6 +908,13 @@ export default function App() {
       return alert(
         page==="Staff" ? "This staff member has enrollment, attendance or salary history." : "This course has linked records. You can deactivate the course instead.",
       );
+    if (page === "Attendance") {
+      const original = receipts.find(x => x.id === r.receipt);
+      if (original && original.end >= today && remaining(original) === 0 &&
+          receipts.some(x => x.mid === original.mid && x.id !== original.id &&
+            x.end >= today && remaining(x) > 0))
+        return alert("Removing this check-in would reopen a second package. Complete the current package first.");
+    }
     if(compact && page==="Attendance"){
       if(!confirm("Remove check-in for "+r.name+" on "+r.date+" "+r.inTime+" and restore one session?"))return;
       S(true);
@@ -992,6 +996,13 @@ export default function App() {
     go("Receipts", "print", { receipt: r.id, whatsapp });
   }
   function storeReceipt(r: Row, newRecord = false, whatsapp = false) {
+    if ((newRecord || r.end > selected?.end) && r.end >= today && remaining(r) > 0) {
+      const existing = receipts.find(x => x.mid === r.mid && x.id !== r.id &&
+        x.end >= today && remaining(x) > 0);
+      if (existing) return alert(
+        `Complete the existing package first. ${existing.name} (receipt ${existing.id}) has ${remaining(existing)} sessions left and expires on ${existing.end}.`
+      );
+    }
     commit(
       {
         ...memberChanges(),
@@ -1293,7 +1304,7 @@ export default function App() {
       return fail("Use a Vardhana member or staff QR code.");
     if(compact){
       const match=/^VA-(\d+)-(\d+)$/.exec(code);
-      const request={mid:match?.[1]??code,card:match?.[2],date,expected:data.version,now:Date.now(),receipt:scanned?undefined:f.receipt};
+      const request={mid:match?.[1]??code,card:match?.[2],date,expected:data.version,now:Date.now()};
       S(true);
       invoke<{visit:Row;used:number;end:string}>("check_in",{request}).then(({visit,used,end})=>{
         const left=visit.sessionsLeft;
@@ -1307,10 +1318,6 @@ export default function App() {
           left+(left===1?" session left":" sessions left")].join(" \u00b7 ")},{date});
         if(!station&&!notify){A(date);B(date);Q("");}
       }).catch(e=>{
-        if(String(e)==="Multiple courses available"){
-          if(notify||station)return fail("Multiple courses available. Select a receipt in Attendance.");
-          return report({kind:"error",title:"Multiple courses available",detail:"Select the receipt for this session."},{code});
-        }
         fail(String(e));
       }).finally(()=>S(false));
       return;
@@ -1327,14 +1334,8 @@ export default function App() {
       if (courses.length && courses.every(r=>r.end < date)) return fail("Membership expired. Contact reception.");
       return fail("No active course for this date. Contact reception.");
     }
-    const r = eligible.length === 1 ? eligible[0]
-      : !scanned && eligible.find(x=>x.id === f.receipt);
-    if (!r) {
-      if (notify) return fail("Multiple courses available. Select a receipt in Attendance.");
-      if (station) return fail("Multiple courses available. Check in at reception.");
-      return report({kind:"error",title:"Multiple courses available",
-        detail:"Select the receipt for this session."}, {code});
-    }
+    // Legacy overlaps use the package expiring first, matching the desktop scanner.
+    const r = eligible.sort((a,b) => a.end.localeCompare(b.end) || Number(a.id)-Number(b.id))[0];
     const left = remaining(r)-1;
     const memberName = person(r).name;
     commit({
@@ -2137,22 +2138,6 @@ export default function App() {
                   }, { mid: data.mid + 1 });
                 }
               }
-              if (
-                course &&
-                member &&
-                receipts.some(
-                  (r) =>
-                    r.mid === member.id &&
-                    r.course === course.id &&
-                    remaining(r) > 0 &&
-                    r.start <= end &&
-                    r.end >= f.start,
-                ) &&
-                !confirm(
-                  "This course overlaps an existing enrollment. Continue with a separate receipt?",
-                )
-              )
-                return;
               if (member?.inactive) return alert("Reactivate this member before enrollment.");
               if (course && member)
                 storeReceipt(
@@ -2260,15 +2245,6 @@ export default function App() {
             a.receipt,
           ),
       );
-      const scannedMid=scanMember(f.code?.trim().toUpperCase() || "");
-      const choices = receipts.filter(
-        (r) =>
-          !inactiveIds.has(r.mid) &&
-          r.mid === scannedMid &&
-          remaining(r) &&
-          r.start <= f.date &&
-          r.end >= f.date,
-      );
       return (
         <div className="attendance-page">
           <div className="attendance-heading">
@@ -2286,7 +2262,6 @@ export default function App() {
               onChange:(e:React.ChangeEvent<HTMLInputElement>)=>patch({date:e.target.value,receipt:"",result:undefined})})}
             <Scanner onRead={checkIn} onError={scanError}/>
             <button className="main" disabled={busy}><Check size={18}/>Mark attendance</button>
-            {choices.length > 1 && lookup(choices)}
           </form>
           {f.result && <ScanFeedback result={f.result}/>}
           <div className="attendance-heading history-title">

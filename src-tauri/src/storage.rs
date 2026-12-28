@@ -190,6 +190,20 @@ pub async fn save_local(
     }
     Ok(())
 }
+pub(crate) async fn check_package(db: &mut SqliteConnection, id: &str) -> Result<(), String> {
+    let conflict: bool = sqlx::query_scalar(
+        "SELECT count(*) > 1 FROM Receipts r
+         WHERE r.mid=(SELECT mid FROM Receipts WHERE id=?)
+           AND r.end>=date('now','localtime') AND NOT coalesce(json_extract(r.payload,'$.cancel'),0)
+           AND CAST(json_extract(r.payload,'$.sessions') AS INTEGER) >
+               (SELECT count(*) FROM Attendance a WHERE a.receipt=r.id)"
+    ).bind(id).fetch_one(db).await.map_err(err)?;
+    if conflict {
+        return Err("Complete the existing package first. Only one active or scheduled package is allowed.".into());
+    }
+    Ok(())
+}
+
 async fn write(
     db: &mut SqliteConnection,
     meta: Value,
@@ -211,7 +225,14 @@ async fn write(
     }
     let partial=old.is_some() && changes["_partial"]==true;
     if partial && changes.get("Attendance").is_some(){return Err("Use individual visit commands".into());}
+    let mut packages = Vec::<String>::new();
     if let Some(receipts) = changes.get("Receipts").filter(|_| old.is_some()) {
+        // Check new or extended packages without blocking payments on legacy overlaps.
+        packages = sqlx::query_scalar(
+            "SELECT i.value->>'id' FROM json_each(?) i LEFT JOIN Receipts r ON r.id=i.value->>'id'
+             WHERE r.id IS NULL OR r.end < (i.value->>'end') OR r.mid IS NOT (i.value->>'mid')
+                OR CAST(i.value->>'sessions' AS INTEGER) > CAST(r.payload->>'sessions' AS INTEGER)"
+        ).bind(receipts.to_string()).fetch_all(&mut *tx).await.map_err(err)?;
         // Preserve historical closures and require admin verification for deletions.
         let invalid: bool = sqlx::query_scalar("WITH incoming AS (SELECT value AS doc,json_extract(value,'$.id') AS id FROM json_each(?))
             SELECT CASE WHEN ? THEN 0 ELSE EXISTS(SELECT id FROM Receipts EXCEPT SELECT id FROM incoming) END
@@ -270,6 +291,9 @@ async fn write(
         save!("Receipts");
         save!("Attendance");
     }
+    for id in packages {
+        check_package(&mut tx, &id).await?;
+    }
     save!("Staff");
     save!("Courses");
     save!("Users");
@@ -290,6 +314,21 @@ async fn write(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn one_package_until_finished() {
+        tauri::async_runtime::block_on(async {
+            let mut db = open(std::path::Path::new(":memory:")).await.unwrap();
+            write(&mut db, json!({"version":1}), json!({"Members":[{"id":"1"}],
+                "Receipts":[{"id":"1","mid":"1","sessions":1,"end":"2098-01-01"}]}), -1).await.unwrap();
+            let next = json!({"_partial":true,"Receipts":[{"id":"2","mid":"1","sessions":2,
+                "start":"2099-01-01","end":"2099-02-01"}]});
+            assert!(write(&mut db, json!({"version":2}), next.clone(), 1).await.unwrap_err().contains("existing package"));
+            sqlx::query("INSERT INTO Attendance(payload) VALUES(json_object('id','1','mid','1','receipt','1','date','2020-01-01'))")
+                .execute(&mut db).await.unwrap();
+            write(&mut db, json!({"version":2}), next, 1).await.unwrap();
+        });
+    }
 
     #[test]
     fn compact_registration(){

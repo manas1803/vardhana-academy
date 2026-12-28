@@ -42,7 +42,8 @@ async fn scan(db: &mut SqliteConnection, req: Value) -> Result<Value, String> {
     }
     let records:Vec<(String,i64)>=sqlx::query_as("SELECT json_remove(payload,'$.member','$.payments'),
         (SELECT count(*) FROM Attendance a WHERE a.receipt=r.id)
-        FROM Receipts r WHERE mid=? AND start<=? AND end>=? AND NOT coalesce(json_extract(payload,'$.cancel'),0)")
+        FROM Receipts r WHERE mid=? AND start<=? AND end>=? AND NOT coalesce(json_extract(payload,'$.cancel'),0)
+        ORDER BY end, CAST(id AS INTEGER)")
         .bind(mid).bind(date).bind(date).fetch_all(&mut *tx).await.map_err(err)?;
     if records.is_empty() {
         let expired:bool=sqlx::query_scalar("SELECT coalesce(max(end)<?,0) FROM Receipts WHERE mid=? AND NOT coalesce(json_extract(payload,'$.cancel'),0)")
@@ -54,7 +55,7 @@ async fn scan(db: &mut SqliteConnection, req: Value) -> Result<Value, String> {
         }
         .into());
     }
-    let mut eligible = Vec::new();
+    let mut package = None;
     for (raw, n) in records {
         let r: Value = serde_json::from_str(&raw).map_err(err)?;
         let sessions = r["sessions"]
@@ -62,20 +63,11 @@ async fn scan(db: &mut SqliteConnection, req: Value) -> Result<Value, String> {
             .or_else(|| r["sessions"].as_str()?.parse().ok())
             .unwrap_or(0);
         if sessions > n {
-            eligible.push((r, n, sessions - n - 1));
+            package = Some((r, n, sessions - n - 1));
+            break;
         }
     }
-    if eligible.is_empty() {
-        return Err("No sessions remaining. Contact reception.".into());
-    }
-    let (r, n, left) = if eligible.len() == 1 {
-        eligible.pop().unwrap()
-    } else {
-        eligible
-            .into_iter()
-            .find(|(r, _, _)| r["id"] == req["receipt"])
-            .ok_or("Multiple courses available")?
-    };
+    let (r, n, left) = package.ok_or("No sessions remaining. Contact reception.")?;
     let (id,time):(String,String)=sqlx::query_as("UPDATE workspace SET meta=json_set(meta,'$.next',json_extract(meta,'$.next')+1,'$.version',json_extract(meta,'$.version')+1) WHERE id=1 AND json_extract(meta,'$.version')=? RETURNING cast(json_extract(meta,'$.next')-1 AS TEXT),time('now','localtime')")
         .bind(req["expected"].as_i64()).fetch_optional(&mut *tx).await.map_err(err)?.ok_or("Workspace changed. Reopen the app.")?;
     let mut a = json!({"id":id,"mid":mid,"name":name,"receipt":r["id"],"date":date,"inTime":time,"sessionsLeft":left,"recordedAt":req["now"],"teacher":r["teacher"],"instructor":r["instructor"],"slot":r["slot"]});
@@ -114,14 +106,12 @@ pub async fn remove_visit(
     if changed.rows_affected() != 1 {
         return Err("Administrator required or workspace changed.".into());
     }
-    let removed = sqlx::query("DELETE FROM Attendance WHERE id=? AND coalesce(sourceCourse,'')=''")
+    let receipt: Option<String> = sqlx::query_scalar("DELETE FROM Attendance WHERE id=? AND coalesce(sourceCourse,'')='' RETURNING receipt")
         .bind(id)
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(err)?;
-    if removed.rows_affected() != 1 {
-        return Err("Cannot remove this visit.".into());
-    }
+    crate::storage::check_package(&mut tx, &receipt.ok_or("Cannot remove this visit.")?).await?;
     let result = summary(&mut tx).await?;
     tx.commit().await.map_err(err)?;
     Ok(result)
@@ -236,7 +226,7 @@ mod tests {
                 INSERT INTO workspace VALUES(1,'{"version":1,"next":20001}');
                 WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
                 INSERT INTO Members(payload) SELECT json_object('id',cast(i AS TEXT),'name','Swimmer '||i) FROM n;
-                INSERT INTO Receipts(payload) SELECT json_object('id',id,'mid',id,'start','2020-01-01','end','2099-01-01','sessions',6) FROM Members;
+                INSERT INTO Receipts(payload) SELECT json_object('id',id,'mid',id,'start','2020-01-01','end','2099-01-01','sessions',6,'slot','00:00','days','Sunday') FROM Members;
                 INSERT INTO Attendance(payload) SELECT json_object('id',id,'mid',id,'receipt',id,'date','2020-01-01') FROM Members;
                 ANALYZE;
             "#).execute(&mut db).await.unwrap();
