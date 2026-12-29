@@ -164,6 +164,8 @@ export default function Expenses({today,initialPayroll,rates,staff,staffKey,entr
 
   const monthly = team.reduce((sum,t)=>sum+t.rate,0);
   const paid = total(salaries);
+  const searchBox = <input className="search" type="search" placeholder="Search by name, ID or reference" aria-label="Search expenses"
+    value={query} onChange={e=>search(e.target.value)}/>;
   return <div className="expenses">
     <div className="expense-tools">
       <div>
@@ -187,14 +189,8 @@ export default function Expenses({today,initialPayroll,rates,staff,staffKey,entr
       </>}
     </div>
     <p>{payroll?"Fixed salaries come from Staff registration. Monthly totals include recorded OT and incentives. Recording a payment does not transfer money.":"Totals include all payments made in the selected month. Record salary payments under Staff salaries."}</p>
-    <div className="expense-tools">
-      <input className="search" type="search" placeholder="Search by name, ID or reference" aria-label="Search expenses"
-        value={query} onChange={e=>search(e.target.value)}/>
-      {!payroll && <select aria-label="Filter category" value={category} onChange={e=>filter(e.target.value)}>
-        <option value="">All categories</option>{["Salary",...categories].map(c=><option key={c}>{c}</option>)}
-      </select>}
-    </div>
     {payroll && <>
+      <div className="expense-tools">{searchBox}</div>
       <h2>Staff balances</h2>
       <PagedTable key={"team"+month+query} headers={["Staff ID","Name","Designation","Salary month","Fixed salary","OT units","OT rate","OT pay","Incentives","Incentive rate","Incentive pay","Total salary","Paid","Balance","Status","Actions"]}
         rows={team.filter(t=>matches(t.person.name,t.id,t.person.role))}
@@ -204,9 +200,17 @@ export default function Expenses({today,initialPayroll,rates,staff,staffKey,entr
           !t.rate?"Salary not set":!t.balance?"Paid":t.paid?"Partly paid":"Unpaid",
           !!t.balance || !t.rate ? <button disabled={busy} onClick={()=>startSalary(t.id)}>Record payment</button> : null]}/>
     </>}
-    <h2>{payroll?"Salary payments":"Payment history"}</h2>
-    <PagedTable key={[month,category,query,payroll].join("/")} rows={visible}
-      headers={["Payment date","Category","Paid to","Staff ID","Salary month","Amount","Method","Reference","Notes","Recorded by","Actions"]}
-      cells={e=>[e.date,e.category,e.payee,e.staffId,e.period,money(e.paise),e.method,e.reference,e.notes,e.recordedBy,actions(e)]}/>
+    <div className={payroll ? undefined : "payment-history"} role="region" aria-labelledby="payments-heading">
+      <h2 id="payments-heading">{payroll?"Salary payments":"Payment history"}</h2>
+      {!payroll && <div className="expense-tools">
+        {searchBox}
+        <select aria-label="Filter category" value={category} onChange={e=>filter(e.target.value)}>
+          <option value="">All categories</option>{["Salary",...categories].map(c=><option key={c}>{c}</option>)}
+        </select>
+      </div>}
+      <PagedTable key={[month,category,query,payroll].join("/")} rows={visible}
+        headers={["Payment date","Category","Paid to","Staff ID","Salary month","Amount","Method","Reference","Notes","Recorded by","Actions"]}
+        cells={e=>[e.date,e.category,e.payee,e.staffId,e.period,money(e.paise),e.method,e.reference,e.notes,e.recordedBy,actions(e)]}/>
+    </div>
   </div>;
 }

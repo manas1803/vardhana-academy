@@ -8,5 +8,19 @@
 .academy .expense-tools select { width: auto; }
 .academy .expense-tools [aria-pressed="true"] { background: #123448; color: white; }
 .academy .expenses h2 { margin: 24px 0 0; }
+.payment-history { margin-top:24px; border:1px solid #dce8eb; border-radius:12px; }
+.academy .payment-history h2 { margin:0; padding:16px 16px 10px; }
+.payment-history .expense-tools { padding:0 16px 12px; }
+.academy .payment-history .expense-tools :is(input,select) { margin:0; }
+.payment-history .search { flex:1 1 240px; }
+.academy .payment-history .scroll { margin:0; }
+.payment-history .export-tools { margin:0 16px 10px; }
+.payment-history .table-pan { border-width:1px 0 0; border-radius:0 0 12px 12px; }
+@media screen {
+  .payment-history { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
+  .academy .payment-history .scroll { display:contents; }
+  .payment-history .export-tools { grid-area:1 / 2; margin:10px 16px 4px; }
+  .payment-history :is(.expense-tools,.table-pan,.pagination) { grid-column:1 / -1; }
+}
 .expense-form button:disabled { opacity: .55; cursor: default; }
 @media print { .expense-tools button { display:none; } }
