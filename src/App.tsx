@@ -1922,15 +1922,12 @@ export default function App() {
               </div>
               {btn("Add enquiry", () => edit(page), true)}
             </div>
-          ) : page === "Services" ? (
+          ) : (
             <div className="directory-toolbar">
               <label style={{maxWidth:380}}>Search{search}</label>
               {admin && btn("New", () => edit(page), true)}
             </div>
-          ) : <>
-            {admin && btn("New", () => edit(page), true)}
-            {search}
-          </>}
+          )}
           {grid(
             ["ID", "Name", ...(page === "Members" ? ["End date", "Balance", "Status"] : []), ...keys, ...(photos?["Photo"]:[]), "Actions"].join("|"),
             compact&&directory ? currentHistory?.rows??[] : rows(page).filter(
