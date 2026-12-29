@@ -92,7 +92,7 @@ pub async fn load_local(app: tauri::AppHandle) -> Result<Option<Value>, String> 
     let mut db = open(&file).await?;
     let state = read_mode(&mut db,true).await?;
     if state.is_some() {
-        crate::backups::daily(&mut db, &file).await;
+        crate::backups::weekly(&mut db, &file).await;
     }
     Ok(state)
 }

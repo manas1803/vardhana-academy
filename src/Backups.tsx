@@ -7,7 +7,7 @@ import "./backup.css";
 type Copy={id:string;bytes:number};
 type Result={local:string;folder:string;files:Copy[];warning?:string;note?:string;safety?:string};
 const dateLabel=(id:string)=>id.slice(9,19)+" "+id.slice(20,28).replace(/-/g,":");
-const kind=(id:string)=>id.endsWith("_daily.sqlite3")?"Daily":id.endsWith("_manual.sqlite3")?"Manual":"Before restore";
+const kind=(id:string)=>id.endsWith("_weekly.sqlite3")?"Weekly":id.endsWith("_daily.sqlite3")?"Daily":id.endsWith("_manual.sqlite3")?"Manual":"Before restore";
 
 export default function Backups({uid,version,busy,setBusy,onSuccess}:{
   uid:string; onSuccess:()=>void; version:number;busy:boolean;setBusy:(value:boolean)=>void
@@ -31,7 +31,7 @@ export default function Backups({uid,version,busy,setBusy,onSuccess}:{
         return;
       }
       if(action!=="list")onSuccess();
-      show(result);change(result.folder);select("");
+      show(result);change(result.folder===result.local?"":result.folder);select("");
     }catch(e){fail(String(e))}
     finally{enter("");mark("");if(action!=="list")setBusy(false)}
   }
@@ -44,7 +44,7 @@ export default function Backups({uid,version,busy,setBusy,onSuccess}:{
     <div className="backup-banner">
       <DatabaseBackup size={32}/>
       <div><strong>{latest?"Latest copy · "+dateLabel(latest.id):info?"No backups found":"Checking backups..."}</strong>
-      <p>Daily on first launch. The default folder keeps the latest 30 daily backups. Manual and safety copies are kept until you remove them.</p></div>
+      <p>Automatic backups run on the first launch after seven days. The default folder keeps the latest 30 weekly copies. Manual and safety copies are kept until you remove them.</p></div>
       <button disabled={disabled} onClick={()=>run("list")}>Refresh</button>
     </div>
     {info?.warning&&<p role="alert">Backup warning · {info.warning}</p>}
@@ -63,7 +63,7 @@ export default function Backups({uid,version,busy,setBusy,onSuccess}:{
         <p>Files contain private academy data. Keep a separate protected copy off this computer. Custom folders have no automatic cleanup.</p>
       </details>
       <h2>Backup history</h2>
-      <p>{info.folder||"Folder unavailable"}</p>
+      <p>{info.folder ? (info.folder===info.local ? "Default folder for this Windows account" : "Custom folder") : "Folder unavailable"}<br/>{info.folder}</p>
       <PagedTable headers={["Created","Type","Size","Actions"]} rows={info.files}
         cells={item=>[dateLabel(item.id),kind(item.id),(item.bytes/1048576).toFixed(2)+" MB",
           <button disabled={disabled} onClick={()=>{select(item.id);fail("")}}><RotateCcw size={14}/> Restore</button>]}/>

@@ -116,26 +116,34 @@ async fn automatic(db: &mut SqliteConnection, file: &Path) -> Result<(), String>
         return Ok(());
     }
     let dir = folder(file)?;
-    let prefix = format!("Vardhana_{}_", &stamp(db).await?[..10]);
+    let (today, earliest): (String, String) = sqlx::query_as(
+        "SELECT date('now','localtime'), date('now','localtime','-6 days')",
+    )
+    .fetch_one(&mut *db)
+    .await
+    .map_err(err)?;
     let files = list(&dir)?;
-    let daily: Vec<_> = files
+    let weekly: Vec<_> = files
         .iter()
         .filter_map(|r| r["id"].as_str())
-        .filter(|n| n.ends_with("_daily.sqlite3"))
+        .filter(|n| n.ends_with("_weekly.sqlite3"))
         .collect();
-    if daily.iter().any(|name| name.starts_with(&prefix)) {
+    // A copy from exactly seven calendar days ago is due for renewal.
+    if weekly.iter().any(|name| {
+        name.get(9..19).is_some_and(|date| date >= earliest.as_str() && date <= today.as_str())
+    }) {
         return Ok(());
     }
-    snapshot(db, &dir, "daily").await?;
+    snapshot(db, &dir, "weekly").await?;
     // Only prune this installation's local automatic copies. Never remove external files.
     if dir == local(file) {
-        for name in daily.iter().skip(29) {
+        for name in weekly.iter().skip(29) {
             fs::remove_file(dir.join(name)).map_err(err)?;
         }
     }
     Ok(())
 }
-pub async fn daily(db: &mut SqliteConnection, file: &Path) {
+pub async fn weekly(db: &mut SqliteConnection, file: &Path) {
     let _guard = LOCK.lock().await;
     let warning = automatic(db, file).await.err();
     *WARNING.lock().unwrap() = warning;
@@ -324,6 +332,21 @@ mod tests {
             automatic(&mut db, &file).await.unwrap();
             automatic(&mut db, &file).await.unwrap();
             assert_eq!(list(&local(&file)).unwrap().len(), 1);
+            let dir = temp.path().join("Backups");
+            assert_eq!(folder(&file).unwrap(), dir);
+            let copy = list(&dir).unwrap()[0]["id"].as_str().unwrap().to_owned();
+            assert!(copy.starts_with(&format!("Vardhana_{}_", &stamp(&mut db).await.unwrap()[..10])));
+            assert!(copy.ends_with("_weekly.sqlite3"));
+            let mut previous = dir.join(copy);
+            for (days, expected) in [(6, 1), (7, 2)] {
+                let date: String = sqlx::query_scalar("SELECT date('now','localtime',?)")
+                    .bind(format!("-{days} days")).fetch_one(&mut db).await.unwrap();
+                let old = dir.join(format!("Vardhana_{date}_12-00-00.000_weekly.sqlite3"));
+                fs::rename(previous, &old).unwrap();
+                previous = old;
+                automatic(&mut db, &file).await.unwrap();
+                assert_eq!(list(&dir).unwrap().len(), expected);
+            }
             let source = snapshot(&mut db, &local(&file), "manual").await.unwrap();
             sqlx::raw_sql(
                 "DELETE FROM Attendance; UPDATE workspace SET meta=json_set(meta,'$.version',11);",
