@@ -7,7 +7,7 @@ import "./messaging.css";
 type Row = Record<string,any>;
 type Templates = Record<string,string>;
 const catalog:Record<string,[string,string,string?]> = {
- welcome:["Registration","Welcome to Vardhana Academy"],
+ welcome:["Registration","Welcome to {academy}"],
  enquiry:["Enquiry","Hello {name}, thank you for enquiring with {academy}. Please reply here with any questions about our swimming classes."],
  follow:["Enquiry follow-up","Hi {name}, would you like help choosing a swimming class at {academy}?"],
  trial:["Trial","Hi {name}, would you like to arrange a trial swim at {academy}?"],
@@ -27,8 +27,15 @@ for(const days of [5,4,3,2,1,0,-2,-5,-10]){
  catalog["end"+days]=[days===0?"Ends today":"Expiry - "+when,
  "Hi {name}, your {course} membership "+(days<0?"ended on ":days===0?"ends today, ":"ends on ")+"{end}. Please contact {academy} to renew.","course end id"];
 }
+const companyTags:Record<string,string> = {
+ academy:"name", academyPhone:"phone", academyEmail:"email", academyAddress:"address", academyWebsite:"website"
+};
 export function message(company:Row,key:string,values:Row,text?:string) {
- return (text ?? company.waTemplates?.[key] ?? catalog[key][1]).replace(/\{(\w+)\}/g,(_:string,k:string)=>String(k==="academy"?company.name:values[k]??""));
+ const body = text ?? company.waTemplates?.[key] ?? catalog[key][1];
+ return body.replace(/\{(\w+)\}/g,(_:string,k:string)=>{
+   const value = Object.prototype.hasOwnProperty.call(companyTags,k) ? company[companyTags[k]] : values[k];
+   return String(value ?? "");
+ });
 }
 
 type Props={company:Row; members:Row[]; enquiries:Row[]; receipts:Row[]; staff:Row[]; today:string;
@@ -97,7 +104,7 @@ export default function TemplatesEditor(p:Props){
  const [note,notify]=useState("");
  const [search,filter]=useState("");
  const area=useRef<HTMLTextAreaElement>(null);
- const tags=["name","academy",...(extra?.split(" ")||[])];
+ const tags=["name",...Object.keys(companyTags),...(extra?.split(" ")||[])];
  const invalid=body.replace(/\{(\w+)\}/g,(token,k)=>tags.includes(k)?"":token);
  const error=!body.trim()?"Enter a message.":/[{}]/.test(invalid)?"Use only the fields listed below.":"";
  const [group,people]=audience(key,p);

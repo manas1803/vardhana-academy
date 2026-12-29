@@ -279,7 +279,7 @@ const { chromium } = require("playwright-core");
       await click("Share both PDFs");
       const data=await p.evaluate(()=>window.payload);
       const stamp="[0-9]{2}-[0-9]{2}-[0-9]{4}_[0-9]{2}-[0-9]{2}-(AM|PM)";
-      if(data.text!=="Welcome to Vardhana Academy" || data.names.length!==2 ||
+      if(data.text!=="Welcome to Vardhana Swimming Academy" || data.names.length!==2 ||
         data.types.some(t=>t!=="application/pdf") ||
         !new RegExp("^Swimmer "+receipt+"[(]"+stamp+"[)][.]pdf$").test(data.names[0]) ||
         !new RegExp("^Swimmer _MemberCard_"+stamp+"[.]pdf$").test(data.names[1]))
@@ -325,7 +325,7 @@ const { chromium } = require("playwright-core");
     await p.getByText(/Included GST \(5%\) ₹47.62/).waitFor();
     await click("Record payment");
     await p.locator(".paper").filter({hasText:"Paid ₹5,000 · Before GST ₹4,761.9 · Included GST ₹238.1"}).waitFor();
-    await draft("Open WhatsApp Web", /^Welcome to Vardhana Academy$/);
+    await draft("Open WhatsApp Web", /^Welcome to Vardhana Swimming Academy$/);
     await p.locator(".paper").waitFor();
     await click("Members");
     await click("Add member");
@@ -593,7 +593,7 @@ const { chromium } = require("playwright-core");
     await p.getByText(/Both PDFs copied/).waitFor();
     const exported=await p.evaluate(()=>({pair:window.pdfExport,url:window.testLink}));
     if(!exported.pair.copy || exported.pair.names.length!==2 || !exported.pair.pdf.every(Boolean) ||
-       new URL(exported.url).searchParams.get("text")!=="Welcome to Vardhana Academy")
+       new URL(exported.url).searchParams.get("text")!=="Welcome to Vardhana Swimming Academy")
       throw Error("Failed desktop PDF copy and WhatsApp fallback");
     console.log("Manual WhatsApp drafts, default sharing, QR export and renewal passed");
     await p.reload();

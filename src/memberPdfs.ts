@@ -4,13 +4,6 @@ import academyLogo from "./vardhana-light.jpg";
 type Row = Record<string,any>;
 export type Details = { company: Row; member: Row; receipt: Row; instructor: string };
 
-const rules = [
-  "All fees paid are non-refundable and non-transferable.",
-  "Medical conditions must be disclosed at the time of registration.",
-  "Sessions must be used within the validity period. Missed classes are not extended unless approved for valid medical or emergency reasons.",
-  "Proper swimwear, discipline and academy rules must be strictly followed.",
-  "Management reserves the right to modify schedules, batches or policies when necessary."
-].map((line,i)=> (i+1)+". "+line);
 function words(n:number):string {
   const small="Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen".split(" ");
   if(n<20) return small[n];
@@ -97,7 +90,7 @@ async function sheet(doc:PDFDocument,w:number,h:number){
 export async function generatePair({company:c,member:m,receipt:r,instructor}:Details,qr:string){
   const names=filenames(m.name,r.mid,r.id);
   const logo=c.photo||academyLogo;
-  const terms:string[]=c.terms?.trim()?c.terms.trim().split(/\r?\n/):rules;
+  const terms:string[]=(c.terms || "").trim().split(/\r?\n/);
   const phone=(m.phone||"").replace(/^\+91/,"");
   const paid=Math.round(r.payments.reduce((sum:number,p:Row)=>sum+Number(p.paid),0)*100)/100;
   const paise=Math.round(paid*100);
@@ -116,10 +109,10 @@ export async function generatePair({company:c,member:m,receipt:r,instructor}:Det
     for(const x of [183,349,454])line(x,180,x,245);
     text("Instructor Receipt",left,40,567,14,regular,"center");
     text(c.name,118,61,450,13);
-    const address=c.address?.trim()||"Sy No,100/1, Opp Indus Bank, Ksrp Road,\nKasavanhalli Road,\nBengaluru";
+    const address = c.address?.trim() || "";
     paragraph(address.split(/\r?\n/),118,75,460,33,regular,9);
-    text(c.phone||"9108132299",118,111,450);
-    text(c.email||"vardhanaswimmingacademy@gmail.com",118,123,450);
+    text([c.phone,c.website].filter(Boolean).join("   "),118,111,450);
+    text(c.email || "",118,123,450);
     function field(label:string,value:unknown,x:number,y:number,offset:number,width:number){
       text(label,x,y,offset-3,9.5,bold);
       text(value,x+offset,y,width,9);

@@ -68,9 +68,31 @@ function availableUserLogin(users: Row[]) {
   return "US" + number;
 }
 
+const rules = [
+  "All fees paid are non-refundable and non-transferable.",
+  "Medical conditions must be disclosed at the time of registration.",
+  "Sessions must be used within the validity period. Missed classes are not extended unless approved for valid medical or emergency reasons.",
+  "Proper swimwear, discipline and academy rules must be strictly followed.",
+  "Management reserves the right to modify schedules, batches or policies when necessary."
+].map((line,i)=> (i+1)+". "+line);
+const companyDefaults = {
+  name: "Vardhana Swimming Academy",
+  phone: "+919108132299",
+  email: "vardhanaswimmingacademy@gmail.com",
+  address: "Sy No,100/1, Opp Indus Bank, Ksrp Road,\nKasavanhalli Road,\nBengaluru",
+  gstin: "29AKHPR7393G1ZG",
+  terms: rules.join("\n"),
+};
+
 function prepareLocalData(db: DB) {
   // Upgrade the old zero default once. An administrator can still explicitly save 0%.
   const company = db.tables.Company?.[0];
+  if (company && !company.profileInitialized) {
+    for (const [key,value] of Object.entries(companyDefaults)) {
+      if (!String(company[key] ?? "").trim()) company[key] = value;
+    }
+    company.profileInitialized = true;
+  }
   if (company && !company.inclusiveGst) {
     if (!Number(company.gst)) company.gst = 5;
     company.inclusiveGst = true;
@@ -103,7 +125,7 @@ const initial: DB = {
   mid: 1000,
   receipt: 1,
   tables: {
-    Company: [{ id: "1", name: "Vardhana Swimming Academy", gst: 5, inclusiveGst: true }],
+    Company: [{ id: "1", ...companyDefaults, gst: 5, inclusiveGst: true }],
     Days: seed(["Tuesday – Sunday", "Saturday & Sunday", "All days"]),
     Timings: seed(
       Array.from({ length: 14 }, (_, i) => clock(i + 6) + " – " + clock(i + 7)),
@@ -220,7 +242,7 @@ function Picture({logo=false,
   }
   return (
     <div>
-      {src && <Portrait src={src} />}
+      {logo ? <img alt="Company logo" src={src || lightLogo}/> : src && <Portrait src={src} />}
       <input
         type="file"
         accept="image/*"
@@ -261,7 +283,7 @@ function Picture({logo=false,
           save("");
         }}
       >
-        Clear
+        {logo ? "Use application logo" : "Clear"}
       </button>
     </div>
   );
@@ -342,7 +364,7 @@ export default function App() {
     courses = rows("Courses").filter((r) => r.status === "Active"),
     staff = rows("Staff").filter((r) => r.role === "Instructor");
   const salaryRates = {otRate: company.otRate ?? 100, incentiveRate: company.incentiveRate ?? 200};
-  const gstin = company.gstin?.trim() || "29AKHPR7393G1ZG";
+  const gstin = company.gstin?.trim() || "";
   const setup = !users.length;
   function go(p: string, m = "", record: Row = {}) {
     P(p);
@@ -653,7 +675,7 @@ export default function App() {
       email,
       field("website", "Website", "url", true),
       address,
-      field("gstin", "GSTIN", "text", true, { placeholder: gstin }),
+      field("gstin", "GSTIN", "text", true),
       field("gst", "GST (%)", "number", false, { max: 100 }),
       field("terms", "Card rules · one per line", "area", true),
       field("photo", "Logo", "photo", true),
@@ -1207,7 +1229,7 @@ export default function App() {
       r.days + " · " + r.slot,
       "Instructor: " + instructor(r),
       "Fees " + money(+r.fees) + " · Discount " + money(r.discount),
-      "GSTIN " + (r.gstin || gstin),
+      (r.gstin || gstin) ? "GSTIN " + (r.gstin || gstin) : "",
       "Subtotal " + money(round(r.total-r.tax)) + " · GST (" + r.rate + "%) " + money(r.tax),
       "Total including GST " + money(r.total) + " · Balance " + money(due(r)),
       "Paid " + money(paid) + " · Before GST " + money(paidSplit.subtotal) + " · Included GST " + money(paidSplit.tax),
@@ -1228,6 +1250,7 @@ export default function App() {
         <div className="paper">
           <img src={company.photo || lightLogo} alt="" />
           <h2>{company.name}</h2>
+          <div style={{whiteSpace:"pre-line"}}>{company.address}</div>
           <p>
             {company.phone} {company.email} {company.website}
           </p>
@@ -2269,7 +2292,7 @@ export default function App() {
       if (s)
         return (
           <>
-            <SaleTicket sale={s} academy={company.name} gstin={s.gstin || gstin} money={money}/>
+            <SaleTicket sale={s} company={company} gstin={s.gstin || gstin} money={money}/>
             <details><summary>Item details and Excel export</summary>
               {grid("Item|Price|Qty|Amount", s.lines, (l) => [
                 l.name,
@@ -2433,7 +2456,7 @@ export default function App() {
     }
     if (p === "Salary rates" && admin) go(p,"form",salaryRates);
     else if (p === "GST settings" && admin) go(p, "form", { gst: company.gst });
-    else if (p === "Company" && admin) edit(p, { ...company, gstin });
+    else if (p === "Company" && admin) go(p, "form", { ...company, gstin });
     else if (p === "Password") edit(p);
     else if (p === "Enrollment") enroll();
     else
