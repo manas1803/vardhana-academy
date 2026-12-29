@@ -1113,6 +1113,7 @@ export default function App() {
     rs: Row[],
     cells: (r: Row) => ReactNode[],
     filtered = false,
+    title?: string,
   ) {
     const list = filtered || (compact&&directory)
       ? rs
@@ -1129,7 +1130,7 @@ export default function App() {
           ),
         );
     return (
-      <PagedTable key={[page,headers,q,from,to,filter].join("/")} headers={headers.split("|")}
+      <PagedTable title={title} key={[page,headers,q,from,to,filter].join("/")} headers={headers.split("|")}
         rows={list} cells={cells} remote={compact&&(page==="Attendance"||directory)?{
           page:number,total:currentHistory?.total??0,setPage:n=>move({scope,page:n}),all:async()=>(await fetchHistory(0)).rows
         }:undefined} />
@@ -1652,17 +1653,13 @@ export default function App() {
       for (const a of overviewVisits) {
         if (a.date <= today && a.date > (latest.get(a.mid)||"")) latest.set(a.mid,a.date);
       }
-      const established = new Set(active.filter(r=>r.start < week).map(r=>r.mid));
-      const absent = enabledMembers.filter(m=>established.has(m.id) && (latest.get(m.id)||"") < week);
-      const occasion = (date?:string)=>date?.slice(5)===today.slice(5);
-      const celebrations = enabledMembers.filter(m=>occasion(m.dob)||occasion(m.anniversary));
-      const birthdays = admin ? rows("Staff").filter(m=>occasion(m.dob)) : [];
+      const absenceCutoff = shift(today,-7);
+      const established = new Set(active.filter(r=>r.start <= absenceCutoff).map(r=>r.mid));
+      const absent = enabledMembers.filter(m=>established.has(m.id) && (latest.get(m.id)||"") <= absenceCutoff);
       const appointments = enquiries.filter(e=>e.appointment?.slice(0,10)===today)
         .sort((a,b)=>a.appointment.localeCompare(b.appointment));
       const callbacks = enabledMembers.filter(m=>m.callback && m.callback<=today);
       const newMembers = enabledMembers.filter(m=>m.date>=week && m.date<=today);
-      const done = enquiries.flatMap(e=>(e.history||[]).filter((h:Row)=>h.date===today)
-        .map((h:Row)=>({name:e.name,phone:e.phone,...h})));
       const ending = renew.filter(r=>r.end===today);
       const received = new Map<string,number>();
       let admissions=0, renewals=0, balances=0;
@@ -1693,22 +1690,17 @@ export default function App() {
       const contact = (m:Row,key:string)=>permittedPhone(m) && btn("WhatsApp",()=>
         openChat(m.phone,waMessage(company,key,m),true,company.waImages?.[key]));
       const tasks:[string,Row[],string,(r:Row)=>ReactNode[]][]=[
-        ["Absent 7 days",absent,"MID|Member|Phone|Last check-in|Actions",m=>[
+        ["Absent ≥ 7 days",absent,"MID|Member|Phone|Last check-in|Actions",m=>[
           m.id,m.name,m.phone,latest.get(m.id)||"No check-in",contact(m,"absent")]],
         ["Ending today",ending,"MID|Member|Phone|Course|Remaining|Actions",r=>[
           r.mid,person(r).name,person(r).phone,r.name,remaining(r),btn("Renew",()=>enroll(r.mid,courses.find(c=>c.id===r.course)?.id,r))]],
         ["Appointments",appointments,"Time|Name|Phone|Comment|Actions",e=>[
           e.appointment.slice(11,16),e.name,e.phone,e.comment,btn("Review",()=>edit("Enquiries",e))]],
-        ["Member occasions",celebrations,"MID|Member|Phone|Occasion|Actions",m=>[
-          m.id,m.name,m.phone,[occasion(m.dob)&&"Birthday",occasion(m.anniversary)&&"Anniversary"].filter(Boolean).join(", "),
-          <>{occasion(m.dob)&&contact(m,"birthday")}{occasion(m.anniversary)&&contact(m,"anniversary")}</>]],
         ["New members (7 days)",newMembers,"MID|Member|Phone|Joined|Actions",m=>[
           m.id,m.name,m.phone,m.date,btn("Review",()=>edit("Members",m))]],
         ["Member follow-ups",callbacks,"MID|Member|Phone|Due|Reason|Actions",m=>[
           m.id,m.name,m.phone,m.callback,m.callbackNote,btn("Review",()=>edit("Members",m))]],
-        ["Follow-ups logged",done,"Enquiry|Phone|Logged by|Note",h=>[h.name,h.phone,h.by,h.text]],
       ];
-      if(admin)tasks.push(["Staff birthdays",birthdays,"ID|Name|Phone|Designation",m=>[m.id,m.name,m.phone,m.role]]);
       const [task,list,headers,cells]=tasks.find(([name])=>name===f.desk) || tasks.find(([,rs])=>rs.length) || tasks[0];
       return (
         <>
@@ -1774,13 +1766,12 @@ export default function App() {
               under Staff registration.
             </p>
           )}
-          <h2>Daily reminders</h2>
+          <h2 className="reminders-heading">Daily reminders</h2>
           <div className="desk-tabs">{tasks.map(([name,rs])=>
             <button key={name} aria-pressed={task===name} onClick={()=>patch({desk:name})}>
               {name} <b>{rs.length}</b>
             </button>)}</div>
           {list.length ? grid(headers,list,cells,true) : <p>No matching records for {task.toLowerCase()}.</p>}
-          <h2>Outstanding payments</h2>
           {grid("MID|Member|Phone|Receipt|Outstanding|Next payment|", pending, (r) => [
             r.mid, person(r).name, person(r).phone,
             r.id,
@@ -1793,15 +1784,13 @@ export default function App() {
                 mode: "Cash",
               }),
             ),
-          ])}
-          <h2>Enquiries due</h2>
+          ], false, "Outstanding payments")}
           {grid("Name|Phone|Follow-up|", follow, (r) => [
             r.name,
             r.phone,
             r.follow,
             btn("Follow up", () => edit("Enquiries", r)),
-          ])}
-          <h2>Memberships ending within 7 days</h2>
+          ], false, "Enquiries due")}
           {grid("MID|Member|Phone|Course|End date|Remaining|", renew, (r) => [
             r.mid, person(r).name, person(r).phone,
             r.name,
@@ -1810,7 +1799,7 @@ export default function App() {
             <>{btn("Renew", () =>
               enroll(r.mid, courses.find((c) => c.id === r.course)?.id, r),
             )}</>,
-          ])}
+          ], false, "Memberships ending within 7 days")}
         </>
       );
     }

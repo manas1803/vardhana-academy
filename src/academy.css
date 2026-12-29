@@ -437,7 +437,17 @@
 .overview-day>div+div {background:#edf9f6;color:#05665e}
 .day-values {margin-top:12px;gap:12px 24px;color:#50677b;font-size:13px}
 .day-values b {display:block;font-size:19px;color:#153b54;font-variant-numeric:tabular-nums}
-.desk-tabs {margin:12px 0 16px}
+.academy .overview-table, .academy .reminders-heading {
+  margin:24px 0 0;
+  padding-top:16px;
+  border-top:1px solid #cbdfe3;
+}
+.overview-table {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.academy .overview-table h2 {margin:0}
+.overview-table .export-tools {margin:0 0 0 auto;flex-wrap:wrap}
+.overview-table :is(.table-pan,.pagination) {flex:0 0 100%;min-width:0}
+.desk-tabs {margin:10px 0 0}
+.academy .desk-tabs + .scroll {margin-top:8px}
 .academy .desk-tabs button {font-size:13px;padding:9px 12px}
 .desk-tabs b {margin-left:6px}
 .academy .desk-tabs button[aria-pressed=true] {background:#007872;color:white}

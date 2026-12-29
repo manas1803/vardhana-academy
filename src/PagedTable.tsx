@@ -24,8 +24,9 @@ function pageNumbers(current: number, total: number) {
 }
 
 export default function PagedTable<T extends {id?: string | number}>({
-  headers, rows, cells, cards, remote,
+  headers, rows, cells, cards, remote, title,
 }: {
+  title?: string;
   remote?: {page:number;total:number;setPage:(n:number)=>void;all:()=>Promise<T[]>};
   cards?: (row:T)=>ReactNode;
   headers: string[];
@@ -90,11 +91,12 @@ export default function PagedTable<T extends {id?: string | number}>({
     } catch { alert("Excel export failed. Please try again."); }
     finally { setSaving(false); }
   }
-  return <div className="scroll">
+  return <div className={title ? "scroll overview-table" : "scroll"}>
+    {title && <h2>{title}</h2>}
     <div className="export-tools">{saved && <span role="status">Saved to {saved}</span>}<button type="button" disabled={!rows.length || saving} onClick={exportExcel}
       title="Export all matching rows across pages"><FileSpreadsheet size={16}/>{saving?"Preparing…":"Export Excel"}</button></div>
     {cards ? <div className="slot-cards">{rows.map(row=><article key={row.id}>{cards(row)}</article>)}</div> :
-    <div className="table-pan" tabIndex={0}>
+    <div className="table-pan" aria-label={title} tabIndex={0}>
     <table>
       <thead><tr>{headers.map((h,i) => <th key={i} data-action={!h||h==="Actions"}>{h || "Actions"}</th>)}</tr></thead>
       <tbody>{(printing || remote ? rows : rows.slice(start,start + size)).map((row,i) =>
