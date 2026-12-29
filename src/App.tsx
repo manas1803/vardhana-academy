@@ -2,13 +2,12 @@ import Backups from "./Backups";
 import SaleTicket from "./SaleTicket";
 import {Attachment,ImageDraft} from "./TemplateImage";
 import { ScanLine, Search, Check } from "lucide-react";
-import CheckInStation, { enableScanAudio, scanTone, ScanFeedback, type ScanResult } from "./CheckInStation";
+import { enableScanAudio, scanTone, ScanFeedback, type ScanResult } from "./CheckInStation";
 import PagedTable from "./PagedTable";
 import SalesReport from "./SalesReport";
 import Expenses from "./Expenses";
 import {packageAmounts, paymentAmounts} from "./gst";
 import ScheduleForm from "./ScheduleForm";
-import Scanner from "./Scanner";
 import BackgroundScanner from "./BackgroundScanner";
 import Messaging from "./Messaging";
 import {readDays} from "./ScheduleForm";
@@ -304,8 +303,10 @@ export default function App() {
   const printable=useMemo(()=>printMember?{...printMember,photo:printPhoto}:undefined,[printMember,printPhoto]);
   const slot=page==="Slot overview";
   const directory=page==="Members" && !mode;
-  const historyOpen=compact && uid && (directory||page==="Attendance"&&mode!=="station"||slot||page==="Instructor report");
-  const period={from:slot?f.day||today:from,to:slot?f.day||today:to,q:page==="Attendance"||directory?q:"",slot,directory,uid,filter:directory?filter:""};
+  const staffAttendance = page === "Attendance" && mode === "staff";
+  const memberAttendance = page === "Attendance" && !staffAttendance;
+  const historyOpen=compact && uid && (directory||memberAttendance||slot||page==="Instructor report");
+  const period={from:slot?f.day||today:from,to:slot?f.day||today:to,q:memberAttendance||directory?q:"",slot,directory,uid,filter:directory?filter:""};
   const scope=JSON.stringify([page,period,uid]);
   const [position,move]=useState({scope:"",page:1});
   const number=position.scope===scope?position.page:1;
@@ -319,9 +320,9 @@ export default function App() {
   useEffect(()=>{
     if(!historyOpen)return;
     let live=true;
-    fetchHistory(page==="Attendance"||directory?number:0).then(result=>{
+    fetchHistory(memberAttendance||directory?number:0).then(result=>{
       if(!live)return;
-      if((page==="Attendance"||directory) && number>Math.max(1,Math.ceil(result.total/8)))move({scope,page:1});
+      if((memberAttendance||directory) && number>Math.max(1,Math.ceil(result.total/8)))move({scope,page:1});
       else setHistory({key:historyKey,...result});
     }).catch(e=>{if(live)setHistory({key:historyKey,rows:[],prior:{},total:0,error:String(e)})});
     return ()=>{live=false};
@@ -349,12 +350,12 @@ export default function App() {
     F({ ...record });
     Q("");
     A(
-      ["Daily sales", "Attendance", "Staff attendance", "Slot overview", "Instructor report"].includes(p)
+      ["Daily sales", "Attendance", "Slot overview", "Instructor report"].includes(p)
         ? today
         : "",
     );
     B(
-      ["Daily sales", "Attendance", "Staff attendance", "Slot overview", "Instructor report"].includes(p)
+      ["Daily sales", "Attendance", "Slot overview", "Instructor report"].includes(p)
         ? today
         : "",
     );
@@ -1121,7 +1122,7 @@ export default function App() {
         );
     return (
       <PagedTable title={title} key={[page,headers,q,from,to,filter].join("/")} headers={headers.split("|")}
-        rows={list} cells={cells} remote={compact&&(page==="Attendance"||directory)?{
+        rows={list} cells={cells} remote={compact&&(memberAttendance||directory)?{
           page:number,total:currentHistory?.total??0,setPage:n=>move({scope,page:n}),all:async()=>(await fetchHistory(0)).rows
         }:undefined} />
     );
@@ -1259,16 +1260,10 @@ export default function App() {
       </>
     );
   }
-  const station = page === "Attendance" && mode === "station";
   function scanResult(result: ScanResult, extra: Row = {}) {
     F({date: f.date, result, ...extra});
-    if (!station) {
-      requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#scan")?.focus());
-    }
+    requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#scan")?.focus());
     scanTone(result.kind);
-  }
-  function scanError(detail: string) {
-    scanResult({kind:"error",title:"Check-in unsuccessful",detail});
   }
   function checkIn(scanned?: string, notify?: (result: ScanResult) => void) {
     if (busy) return;
@@ -1279,7 +1274,7 @@ export default function App() {
     } : scanResult;
     const fail = (detail: string) => report({kind:"error",title:"Check-in unsuccessful",detail});
     const code = (scanned ?? f.code ?? "").trim().toUpperCase();
-    const date = station || notify ? localDay() : f.date;
+    const date = notify ? localDay() : f.date;
     if (!date || date > localDay()) return fail("Choose a valid attendance date.");
     if (/^VA-ST-\d+$/.test(code) || (!scanned && /^ST\d+[A-Z]+$/.test(code))) {
       const staffMember = rows("Staff").find(r=>staffCode(r)===code || r.id===code);
@@ -1288,7 +1283,7 @@ export default function App() {
       return commit({StaffAttendance:put("StaffAttendance",{
         date,inTime,code:staffCode(staffMember),staffId:staffMember.id,name:staffMember.name,role:staffMember.role
       })},()=>report({kind:"success",title:"Staff check-in successful",
-        detail:[station ? staffMember.name.split(" ")[0] : staffMember.name,date,inTime].join(" · ")},{date}),
+        detail:[staffMember.name,date,inTime].join(" · ")},{date}),
         {},()=>fail("Could not save staff attendance."));
     }
     if (scanned !== undefined && !/^VA-\d+-\d+$/.test(code))
@@ -1297,7 +1292,7 @@ export default function App() {
       const match=/^VA-(\d+)-(\d+)$/.exec(code);
       const request={mid:match?.[1]??code,card:match?.[2],date,expected:data.version,now:Date.now()};
       S(true);
-      invoke<{visit:Row;used:number;end:string}>("check_in",{request}).then(({visit,used,end})=>{
+      invoke<{visit:Row;used:number;end:string}>("check_in",{request}).then(({visit,used})=>{
         const left=visit.sessionsLeft;
         const prev=counts.get(visit.receipt);
         const stat={mid:visit.mid,receipt:visit.receipt,used,date:prev && prev.date>date?prev.date:date,
@@ -1305,9 +1300,9 @@ export default function App() {
         const VisitStats=[stat,...rows("VisitStats").filter(x=>x.receipt!==visit.receipt)];
         setDB({...data,version:data.version+1,next:data.next+1,tables:{...data.tables,VisitStats}});
         report({kind:"success",title:"Check-in successful",detail:[
-          station?visit.name.split(" ")[0]:visit.name,station?"Valid until "+end:date,
+          visit.name,date,
           left+(left===1?" session left":" sessions left")].join(" \u00b7 ")},{date});
-        if(!station&&!notify){A(date);B(date);Q("");}
+        if(!notify){A(date);B(date);Q("");}
       }).catch(e=>{
         fail(String(e));
       }).finally(()=>S(false));
@@ -1340,10 +1335,10 @@ export default function App() {
       }),
     }, () => {
       report({kind:"success", title:"Check-in successful",
-        detail: [station ? memberName.split(" ")[0] : memberName, station ? "Valid until "+r.end : date,
+        detail: [memberName, date,
           left + (left === 1 ? " session left" : " sessions left")].join(" \u00b7 ")},
         {date});
-      if (!station && !notify) { A(date); B(date); Q(""); }
+      if (!notify) { A(date); B(date); Q(""); }
     }, {}, ()=>fail("Could not save attendance. Ask reception to reopen the app."));
   }
   const receiptIndex = new Map(ledger.map(r => [r.id, r]));
@@ -1589,18 +1584,6 @@ export default function App() {
       today={today} shift={shift} due={due} remaining={remaining} phone={permittedPhone} busy={busy}
       save={(waTemplates,waImages,done)=>commit({Company:put("Company",{...company,waTemplates,waImages})},done)}/>;
     if (page === "WhatsApp settings" && admin) return <Messaging uid={uid} onMode={setChannels}/>;
-    if (page === "Staff attendance") {
-      const entries = rows("StaffAttendance").filter(a=>within(a.date) && matchesSearch(a.staffId,a.name,a.role));
-      return <>
-        <p>Scan a staff QR on any tab. Use Attendance for manual entry or camera scans.</p>
-        {range}{search}
-        <h2>{new Set(entries.map(a=>a.code)).size} staff · {entries.length} check-ins</h2>
-        {grid("Staff ID|Name|Designation|Date|Time"+(admin?"|Actions":""),entries,
-          a=>[a.staffId,a.name,a.role,a.date,a.inTime,...(admin?[btn("Delete",()=>{
-            if(confirm("Remove this staff check-in?")) commit({StaffAttendance:rows("StaffAttendance").filter(x=>x.id!==a.id)},()=>{});
-          })]:[])],true)}
-      </>;
-    }
     if (page === "Expenses" && admin)
       return <Expenses initialPayroll={mode==="payroll"} today={today} staff={rows("Staff")} entries={rows("Expenses")}
         staffKey={staffCode} rates={salaryRates} busy={busy} save={(entry,done)=>{
@@ -1908,23 +1891,23 @@ export default function App() {
             {f.cardNote && <p role="status">{f.cardNote}</p>}
             {btn("Close card",()=>F({}))}</div>
           </div>}
-          {page !== "Enquiries" && <>
-            {(admin || page === "Members") &&
-              btn(page === "Members" ? "Add member" : "New", () => edit(page), true)}
-            {search}
-          </>}
-          {page==="Members" && admin && <>
-            <label className="member-filter">Member status
-              <select value={filter} onChange={e=>H(e.target.value)}>
-                <option value="">All members</option>
-                <option value="enabled">Enabled</option>
-                <option value="inactive">Inactive</option>
-              </select>
-            </label>
-            {f.notice && <p role="status">{f.notice}</p>}
-          </>}
-          {page === "Enquiries" && (
-            <div className="enquiry-toolbar">
+          {page === "Members" ? <>
+            <div className="directory-toolbar">
+              <div className="member-filters" role="group" aria-label="Member filters">
+                <label>Search{search}</label>
+                {admin && <label>Member status
+                  <select value={filter} onChange={e=>H(e.target.value)}>
+                    <option value="">All members</option>
+                    <option value="enabled">Enabled</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </label>}
+              </div>
+              {btn("Add member", () => edit(page), true)}
+            </div>
+            {admin && f.notice && <p role="status">{f.notice}</p>}
+          </> : page === "Enquiries" ? (
+            <div className="directory-toolbar">
               <div className="enquiry-filters" role="group" aria-label="Enquiry filters">
                 <label>Search{search}</label>
                 <label>Filter by
@@ -1938,7 +1921,10 @@ export default function App() {
               </div>
               {btn("Add enquiry", () => edit(page), true)}
             </div>
-          )}
+          ) : <>
+            {admin && btn("New", () => edit(page), true)}
+            {search}
+          </>}
           {grid(
             ["ID", "Name", ...(page === "Members" ? ["End date", "Balance", "Status"] : []), ...keys, ...(photos?["Photo"]:[]), "Actions"].join("|"),
             compact&&directory ? currentHistory?.rows??[] : rows(page).filter(
@@ -2207,7 +2193,8 @@ export default function App() {
       );
     }
     if (page === "Attendance") {
-      const list = compact?validVisits:validVisits.filter(
+      const entries = staffAttendance ? rows("StaffAttendance").filter(a=>within(a.date) && matchesSearch(a.staffId,a.name,a.role)) : [];
+      const list = staffAttendance ? [] : compact?validVisits:validVisits.filter(
         (a) =>
           within(a.date) &&
           matchesSearch(
@@ -2232,20 +2219,27 @@ export default function App() {
             })}
             {field("date","Check-in date","date",false,{max:today,
               onChange:(e:React.ChangeEvent<HTMLInputElement>)=>patch({date:e.target.value,receipt:"",result:undefined})})}
-            <Scanner onRead={checkIn} onError={scanError}/>
             <button className="main" disabled={busy}><Check size={18}/>Mark attendance</button>
           </form>
           {f.result && <ScanFeedback result={f.result}/>}
+          <div className="desk-tabs attendance-tabs" role="group" aria-label="Attendance history">
+            <button aria-pressed={memberAttendance} onClick={()=>{M("");Q("");}}>Member attendance</button>
+            <button aria-pressed={staffAttendance} onClick={()=>{M("staff");Q("");}}>Staff attendance</button>
+          </div>
           <div className="attendance-heading history-title">
             <h2>Attendance history</h2>
-            <span>{currentHistory?.total??list.length} {(currentHistory?.total??list.length)===1 ? "walk-in" : "walk-ins"}</span>
+            {staffAttendance ? <span>{new Set(entries.map(a=>a.code)).size} staff &middot; {entries.length} check-ins</span> :
+            <span>{currentHistory?.total??list.length} {(currentHistory?.total??list.length)===1 ? "walk-in" : "walk-ins"}</span>}
           </div>
           <div className="history-filters">
-            <label>Search members<div><Search size={16}/>{search}</div></label>
+            <label>{staffAttendance ? "Search staff" : "Search members"}<div><Search size={16}/>{search}</div></label>
             {range}
             <button type="button" onClick={()=>{A(today);B(today);Q("");}}>Today</button>
           </div>
-          {grid(
+          {staffAttendance ? grid("Staff ID|Name|Designation|Date|Time"+(admin?"|Actions":""),entries,
+            a=>[a.staffId,a.name,a.role,a.date,a.inTime,...(admin?[btn("Delete",()=>{
+              if(confirm("Remove this staff check-in?")) commit({StaffAttendance:rows("StaffAttendance").filter(x=>x.id!==a.id)},()=>{});
+            })]:[])],true) : grid(
             "MID|Member|Date|Time|Instructor|Time slot|Sessions left|Total sessions|Receipt" + (!channels.wa ? "|WhatsApp" : "") + (admin ? "|Actions" : ""),
             list,
             (a) => {
@@ -2448,9 +2442,6 @@ export default function App() {
           : {},
       );
   }
-  if (station) return <CheckInStation logo={company.photo || lightLogo} name={company.name}
-    result={f.result} busy={busy} onScan={checkIn}
-    exit={()=>{ login(""); go("Overview"); }}/>;
   const groups = [
     [
       "Workspace",
@@ -2458,7 +2449,6 @@ export default function App() {
       "Enquiries",
       "Members",
       "Attendance",
-      "Staff attendance",
       "Slot overview",
       "Instructor report",
     ],
@@ -2525,10 +2515,6 @@ export default function App() {
         <div className="bar">
           <h1>{page === "Enrollment" ? (creating ? "Add member" : "Enroll member") : titles[page] || page}</h1>
 
-          {page === "Attendance" && btn("Scanner mode", ()=>{
-            enableScanAudio();
-            go("Attendance","station",{date:localDay()});
-          },true)}
           {page === "Overview" && (
             <>
               <form className="desk-search" onSubmit={e=>{

@@ -218,6 +218,7 @@ const { chromium } = require("playwright-core");
     await p.keyboard.type("VA-ST-100");
     await p.keyboard.press("Enter");
     await p.getByText("Staff check-in successful").waitFor();
+    await click("Attendance");
     await click("Staff attendance");
     await p.getByRole("cell",{name:"ST100IN"}).waitFor();
     await click("Enquiries");
@@ -386,10 +387,10 @@ const { chromium } = require("playwright-core");
     await p.getByText("0 walk-ins").waitFor();
     await click("Today");
     await p.getByText("1 walk-in").waitFor();
-    await click("Scan with camera");
-    await attendancePage.getByText("Check-in successful").waitFor();
-    await removeVisit(2);
-    await p.getByText("1 walk-in").waitFor();
+    if(await p.getByRole("button",{name:/Scan with camera|Scanner mode/}).count()) throw Error("Unexpected scanner controls");
+    await click("Staff attendance");
+    await p.getByRole("cell",{name:"ST100IN"}).waitFor();
+    await click("Member attendance");
     await p.locator("#scan").focus();
     for(let i=0;i<2;i++) {
       await p.keyboard.type("VA-1000-1");
@@ -398,29 +399,7 @@ const { chromium } = require("playwright-core");
     await removeVisit(3);
     await removeVisit(2);
     await p.getByText("1 walk-in").waitFor();
-    await click("Scanner mode");
-    const scanQR=async code=>{
-      if(!await p.getByLabel("Membership QR scanner").evaluate(el=>el===document.activeElement))
-        throw Error("Scanner lost focus");
-      await p.keyboard.type(code);
-      await p.keyboard.press("Enter");
-    };
-    await scanQR("1000");
-    await p.getByText("Check-in unsuccessful").waitFor();
-    await scanQR("VA-1000-1");
-    await p.getByText("Check-in successful").waitFor();
-    await scanQR("VA-1000-1");
-    await p.getByText(/17 sessions left/).waitFor();
-    if(await p.locator("aside,table").count()) throw Error("Private data visible in station");
-    await click("Exit and sign out");
-    await fill("User ID", "AD100");
-    await fill("Password", "testdemo");
-    await click("Sign in");
-    await click("Attendance");
-    await removeVisit(3);
-    await p.getByText("2 walk-ins").waitFor();
-    await p.getByRole("button",{name:"Delete",exact:true}).first().click();
-    await p.getByText("1 walk-in").waitFor();
+
     if(await p.getByText("WhatsApp update").count()) throw Error("Manual attendance message shown");
     await p.reload();
     await fill("User ID", "AD100");
@@ -626,7 +605,7 @@ const { chromium } = require("playwright-core");
     };
     const checkTabs = async admin => {
       const expected = {
-        Workspace: ["Overview", "Enquiries", "Members", "Attendance", "Staff attendance", "Slot overview", "Instructor report"],
+        Workspace: ["Overview", "Enquiries", "Members", "Attendance", "Slot overview", "Instructor report"],
         Payments: ["Receipts", "Balance payment", ...(admin ? ["Validity extension"] : [])],
         Sales: admin ? ["Daily sales", "Sales report", "Sales services", "Expenses"] : ["Daily sales"],
       };
