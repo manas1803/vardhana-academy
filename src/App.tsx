@@ -1922,6 +1922,11 @@ export default function App() {
               </div>
               {btn("Add enquiry", () => edit(page), true)}
             </div>
+          ) : page === "Services" ? (
+            <div className="directory-toolbar">
+              <label style={{maxWidth:380}}>Search{search}</label>
+              {admin && btn("New", () => edit(page), true)}
+            </div>
           ) : <>
             {admin && btn("New", () => edit(page), true)}
             {search}
