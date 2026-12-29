@@ -214,6 +214,8 @@
   padding: 6px 9px;
   font-size: 13px;
 }
+.sign-in-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.sign-in-actions button:last-child { margin-left:auto; }
 .auth {
   max-width: 630px;
   margin: 8vh auto;
@@ -506,3 +508,5 @@
 .recovery-notice {background:#edf9f6;border:1px solid #a8d9d0;border-radius:12px;padding:16px;margin:16px 0;max-width:620px}
 .recovery-notice code {display:block;font-size:16px;overflow-wrap:anywhere;user-select:all;margin:12px 0}
 @media print { .recovery-notice,.account-security {display:none} }
+.app-credits {margin:20px 0 8px;text-align:center;color:#516879;font-size:12px}
+@media print { .app-credits {display:none} }

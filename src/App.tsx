@@ -580,9 +580,12 @@ export default function App() {
         }}
       >
         <div className="fields">{children}</div>
-        <button disabled={busy} className="main">
+        {!user && !setup ? <div className="sign-in-actions">
+          <button disabled={busy} className="main">{submit}</button>
+          {btn("Forgot password?",()=>go("Overview","recover"))}
+        </div> : <button disabled={busy} className="main">
           {submit}
-        </button>
+        </button>}
         {user &&
           btn("Cancel", () =>
             navigate(
@@ -676,7 +679,7 @@ export default function App() {
             setup ? "Create administrator" : "Sign in",
             saveUser,
           )}
-          {!setup && btn("Forgot password?",()=>go("Overview","recover"))}
+          <p><small>© 2026 Manas Pant. All rights reserved.</small></p>
         </section>
       </div>
     );
@@ -2608,6 +2611,7 @@ export default function App() {
           )}
         </div>
         <section key={page + mode}>{screen()}</section>
+        <footer className="app-credits">Vardhana Academy · Developed by Manas Pant · © 2026</footer>
       </main>
     </div>
   );

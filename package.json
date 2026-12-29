@@ -1,9 +1,12 @@
 {
   "name": "vardhana-desktop",
   "private": true,
+  "author": "Manas Pant",
+  "license": "UNLICENSED",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "release:windows": "npm run tauri -- build && node sign-release.cjs",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",

@@ -26,9 +26,14 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Manas Pant",
+    "copyright": "Copyright © 2026 Manas Pant. All rights reserved.",
+    "licenseFile": "../LICENSE.txt",
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
     "windows": {
+      "certificateThumbprint": "B8C17FE17925A6244363CD996C0A1D949C2CC4A5",
+      "digestAlgorithm": "sha256",
       "webviewInstallMode": {
         "type": "offlineInstaller"
       }

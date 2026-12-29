@@ -1,0 +1,13 @@
+Vardhana Academy software license
+Copyright (c) 2026 Manas Pant. All rights reserved.
+
+Manas Pant grants authorized users a limited, non-transferable license to
+install and use this software for internal academy operations on computers
+approved by Manas Pant. You may keep a backup for recovery.
+
+Except where applicable law permits otherwise, copying beyond this grant,
+redistribution, resale, sublicensing, or modification requires prior written
+permission from Manas Pant.
+
+This license covers the original software. Third-party components remain
+subject to their own licenses. The academy retains its rights in its data.

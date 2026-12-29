@@ -2,7 +2,8 @@
 name = "vardhana-desktop"
 version = "0.1.0"
 description = "Vardhana Academy Management System"
-authors = ["Vardhana"]
+authors = ["Manas Pant"]
+license-file = "../LICENSE.txt"
 edition = "2021"
 
 [lib]
