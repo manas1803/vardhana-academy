@@ -545,24 +545,18 @@ export default function App() {
     field("password", "Password", "password", false, { minLength: 8 }),
     field("confirm", "Confirm password", "password"),
   ];
-  function form(children: ReactNode, submit: string, action: (whatsapp: boolean) => void) {
+  function form(children: ReactNode, submit: string, action: () => void) {
     return (
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy) action((e.nativeEvent as SubmitEvent).submitter?.id === "save-whatsapp");
+          if (!busy) action();
         }}
       >
         <div className="fields">{children}</div>
         <button disabled={busy} className="main">
           {submit}
         </button>
-        {page === "Enrollment" && <>
-          <button id="save-whatsapp" type="submit" disabled={busy}>
-            {withCourse ? "Save enrollment & open WhatsApp Web" : "Save member & open WhatsApp Web"}
-          </button>
-          <p>{withCourse ? "Paste the receipt and membership card in the chat with Ctrl+V, then review and send." : "Welcome message only. Both PDFs are available after enrollment."}</p>
-        </>}
         {user &&
           btn("Cancel", () =>
             navigate(
@@ -767,10 +761,6 @@ export default function App() {
       name,
       field("gender", "Gender", ["Female", "Male", "Other"]),
       address,
-      field("callback","Member follow-up","date",true),
-      field("callbackNote","Follow-up reason","text",true),
-      field("dob","Birthday","date",true,{max:today}),
-      field("anniversary","Wedding anniversary","date",true,{max:today}),
       photo,
     ],
     Ratings: [name],
@@ -946,7 +936,7 @@ export default function App() {
     course = find("Courses", f.course),
     member = creating ? {
       id: String(data.mid), name: f.name, phone: f.phone, date: today,
-      address: f.address, gender: f.gender, dob:f.dob, anniversary:f.anniversary, callback:f.callback, callbackNote:f.callbackNote,
+      address: f.address, gender: f.gender,
       photo: f.photo, enquiry: f.enquiry,
     } : find("Members", f.mid);
   function memberChanges(): Record<string, Row[]> {
@@ -992,10 +982,10 @@ export default function App() {
     mode: f.mode,
     executive: user!.name,
   };
-  function show(r: Row, whatsapp = false) {
-    go("Receipts", "print", { receipt: r.id, whatsapp });
+  function show(r: Row) {
+    go("Receipts", "print", { receipt: r.id });
   }
-  function storeReceipt(r: Row, newRecord = false, whatsapp = false) {
+  function storeReceipt(r: Row, newRecord = false) {
     if ((newRecord || r.end > selected?.end) && r.end >= today && remaining(r) > 0) {
       const existing = receipts.find(x => x.mid === r.mid && x.id !== r.id &&
         x.end >= today && remaining(x) > 0);
@@ -1022,7 +1012,7 @@ export default function App() {
             }
           : {}),
       },
-      () => show(r, whatsapp),
+      () => show(r),
       newRecord ? { receipt: data.receipt + 1, mid: data.mid + (creating ? 1 : 0) } : {},
     );
   }
@@ -1233,7 +1223,7 @@ export default function App() {
     return (
       <>
         {!r.cancel &&
-          <WhatsApp greeting={waMessage(company,"welcome",m)} openRequested={!!f.whatsapp} code={qr(r)} key={r.id} member={m} receipt={r} gstin={r.gstin || gstin} company={company} instructor={instructor(r)} phone={permittedPhone(m)} active={channels.wa}/>}
+          <WhatsApp greeting={waMessage(company,"welcome",m)} code={qr(r)} key={r.id} member={m} receipt={r} gstin={r.gstin || gstin} company={company} instructor={instructor(r)} phone={permittedPhone(m)} active={channels.wa}/>}
         <div className="paper">
           <img src={company.photo || lightLogo} alt="" />
           <h2>{company.name}</h2>
@@ -1880,13 +1870,16 @@ export default function App() {
         }
       }
       const card = page==="Staff" && find("Staff",f.card);
+      function memberState(m: Row) {
+        const summary = summaries.get(m.id);
+        return m.inactive ? "Inactive" : summary ? status(summary.course) : closedMembers.has(m.id) ? "Closed" : m.snapshotStatus || "Not enrolled";
+      }
       function memberCells(m: Row) {
         const summary = summaries.get(m.id);
-        const state = m.inactive ? "Inactive" : summary ? status(summary.course) : closedMembers.has(m.id) ? "Closed" : m.snapshotStatus || "Not enrolled";
         return [
           summary?.course.end || m.snapshotEnd || "—",
           money(round(summary?.balance ?? (closedMembers.has(m.id)?0:m.snapshotBalance) ?? 0)),
-          m.inactive ? <strong className="member-inactive">Inactive</strong> : state,
+          m.inactive ? <strong className="member-inactive">Inactive</strong> : memberState(m),
         ];
       }
       return (
@@ -1971,12 +1964,8 @@ export default function App() {
               <>
                 {page === "Members" && (
                   <>
-                    {!r.inactive && btn("Enroll", () => enroll(r.id))}
-                    {permittedPhone(r) && btn("WhatsApp Web", () => {
-                      const enrollment = summaries.get(r.id)?.course;
-                      if (enrollment) show(enrollment, true);
-                      else openChat(r.phone,waMessage(company,"welcome",r),true,company.waImages?.["welcome"]);
-                    })}
+                    {!r.inactive && !["Active","Scheduled"].includes(memberState(r)) &&
+                      btn("Enroll", () => enroll(r.id))}
                     {summaries.has(r.id) &&
                       btn("Smart card", () =>
                         go("Members", "cards", { mid: r.id }),
@@ -2108,7 +2097,7 @@ export default function App() {
               </>}
             </>,
             creating ? (withCourse ? "Save member and enroll" : "Save member") : "Submit Enrollment",
-            (whatsapp) => {
+            () => {
               if (creating) {
                 if (!f.name?.trim()) return alert("Enter a name");
                 if (members.some((m) => m.phone === f.phone &&
@@ -2118,7 +2107,6 @@ export default function App() {
                   return commit(memberChanges(), () => {
                     go("Members");
                     Q(String(data.mid));
-                    if (whatsapp) openChat(f.phone,waMessage(company,"welcome",f),true,company.waImages?.["welcome"]);
                   }, { mid: data.mid + 1 });
                 }
               }
@@ -2147,7 +2135,7 @@ export default function App() {
                     payments: [installment],
                     next: f.next,
                   },
-                  true, whatsapp,
+                  true,
                 );
             },
           )}

@@ -261,8 +261,10 @@ const { chromium } = require("playwright-core");
     await fill("Discount ₹", "0");
     await fill("Amount paid", "4000");
     await fill("Next payment", "2099-01-15");
-    await click("Save enrollment & open WhatsApp Web");
-    await p.waitForFunction(()=>window.draft?.startsWith("https://web.whatsapp.com/send?phone=919876543210"));
+    if (await p.locator("#save-whatsapp").count()) throw Error("Unexpected WhatsApp submit button");
+    await click("Save member and enroll");
+    await p.getByRole("button",{name:"Open WhatsApp Web",exact:true}).waitFor();
+    if (await p.evaluate(()=>window.draft)) throw Error("Enrollment opened WhatsApp");
     const draft = async (action,expected) => {
       await click(action);
       const url = new URL(await p.evaluate(()=>window.draft));

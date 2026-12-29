@@ -29,8 +29,8 @@ function base64(file:File) {
   });
 }
 
-type Props=Details & {greeting:string; openRequested:boolean; gstin:string; code:string; phone:string; active:boolean};
-export default function WhatsApp({greeting,openRequested,gstin,code,company,member,receipt,instructor,phone,active}:Props) {
+type Props=Details & {greeting:string; gstin:string; code:string; phone:string; active:boolean};
+export default function WhatsApp({greeting,gstin,code,company,member,receipt,instructor,phone,active}:Props) {
   const canvas=useRef<HTMLCanvasElement>(null);
   const [info,note]=useState("");
   const [busy,setBusy]=useState(false);
@@ -58,12 +58,6 @@ export default function WhatsApp({greeting,openRequested,gstin,code,company,memb
   }
   const native=isTauri();
   const share=!!docs && typeof navigator.share==="function" && navigator.canShare?.({files:docs.files,text:greeting});
-  const requested = useRef(openRequested);
-  useEffect(() => {
-    if (!requested.current || !docs || !phone) return;
-    requested.current = false;
-    void handle("web");
-  }, [docs,phone]);
   async function handle(action:"save"|"web"|"share"){
     const send = action !== "save";
     if(!docs || busy || (send && !phone))return;
