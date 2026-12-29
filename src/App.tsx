@@ -1,3 +1,4 @@
+import {AccountSecurity, CodeNotice, type AccountProof} from "./AccountSecurity";
 import Backups from "./Backups";
 import SaleTicket from "./SaleTicket";
 import {Attachment,ImageDraft} from "./TemplateImage";
@@ -401,6 +402,7 @@ export default function App() {
     after: () => void,
     counts: Partial<DB> = {},
     onFailure?: () => void,
+    proof?: AccountProof,
   ) {
     S(true);
     const next = {
@@ -414,6 +416,7 @@ export default function App() {
       if (isTauri()) {
         const { tables, ...meta } = next;
         const delta:Record<string,unknown>={...changes};
+        if(proof) delta._accountProof=proof;
         if(compact){
           delta._partial=true;
           for(const k of ["Members","Receipts"])if(changes[k])
@@ -583,7 +586,7 @@ export default function App() {
         {user &&
           btn("Cancel", () =>
             navigate(
-              ["Password", "Enrollment", "GST settings", "Salary rates"].includes(page)
+              ["Password", "Enrollment", "GST settings", "OT & incentive rates"].includes(page)
                 ? page === "Enrollment"
                   ? "Members"
                   : "Overview"
@@ -609,19 +612,20 @@ export default function App() {
       } else alert("Invalid user ID or password");
       return;
     }
-    if (!setup && !admin) return;
+    if (!setup && (!admin || !user)) return;
+    if (!setup && await digest(f.approval,user!.salt)!==user!.hash) return alert("Incorrect administrator password.");
     if (
       !loginId ||
-      (existing && existing.id !== f.id && page !== "Password")
+      (existing && existing.id !== f.id)
     )
       return alert("Choose a unique user ID");
-    let record: Row = { ...f, login: loginId };
-    if (page === "Password") {
-      if (!existing || existing.hash !== (await digest(f.old, existing.salt)))
-        return alert("Check user ID and old password");
-      record = { ...existing };
+    const record: Row = { ...f, login: loginId };
+    delete record.approval;
+    if (prior && prior.role!==record.role) {
+      delete record.recoveryHash;
+      delete record.recoverySalt;
     }
-    if (!f.id || page === "Password") {
+    if (!f.id) {
       if (f.password !== f.confirm) return alert("Passwords must match");
       record.salt = crypto.randomUUID();
       record.hash = await digest(f.password, record.salt);
@@ -636,9 +640,27 @@ export default function App() {
       : {};
     commit({ Users: put("Users", record) }, () => {
       if (setup) login(id);
-      go(setup || page === "Password" ? "Overview" : "Users");
-    }, counts);
+      go(setup ? "Overview" : "Users");
+    }, counts, undefined, setup?undefined:{action:"manage",actor:uid,target:record.id||id,secret:f.approval});
   }
+  function security(action: "recover"|"reset"|"generate"|"change", target?:Row) {
+    const back=()=>go(action==="reset"?"Users":"Overview");
+    return <AccountSecurity key={action} {...{action,target,users,digest,busy}} actor={user} cancel={back}
+      save={async(record,proof,code)=>{
+        await commit({Users:put("Users",record)},()=>{
+          if(action==="recover") go("Overview","",{codeNotice:code,login:record.login});
+          else if(action==="generate") go("Password","",{codeNotice:code});
+          else {back();alert("Password updated.");}
+        },{},()=>{throw Error("Account update failed")},proof);
+      }}/>;
+  }
+  if (!user && !setup && mode==="recover") return <div className="academy auth"><section>
+    <Brand company={company}/>{security("recover")}
+  </section></div>;
+  if (!user && f.codeNotice) return <div className="academy auth"><section>
+    <h2>Password updated for {f.login}</h2>
+    <CodeNotice code={f.codeNotice} done={()=>go("Overview","",{login:f.login})}/>
+  </section></div>;
   if (!user)
     return (
       <div className="academy auth">
@@ -654,6 +676,7 @@ export default function App() {
             setup ? "Create administrator" : "Sign in",
             saveUser,
           )}
+          {!setup && btn("Forgot password?",()=>go("Overview","recover"))}
         </section>
       </div>
     );
@@ -674,7 +697,9 @@ export default function App() {
       phone,
       email,
       field("website", "Website", "url", true),
-      address,
+      <div key="company-address" className="profile-details">
+        {field("address", "Company address", "area", true, { rows: 3 })}
+      </div>,
       field("gstin", "GSTIN", "text", true),
       field("gst", "GST (%)", "number", false, { max: 100 }),
       field("terms", "Card rules · one per line", "area", true),
@@ -703,11 +728,7 @@ export default function App() {
       email,
       field("role", "Authority", ["Admin", "User"]),
       ...(f.id ? account.slice(0, 1) : account),
-    ],
-    Password: [
-      account[0],
-      field("old", "Old password", "password"),
-      ...account.slice(1),
+      field("approval","Administrator password","password",false,{autoComplete:"current-password"}),
     ],
     Courses: [
       field("name", "Course name"),
@@ -824,7 +845,7 @@ export default function App() {
   }
   function save() {
     if (page === "Company" && !admin) return;
-    if (page === "Users" || page === "Password") return saveUser();
+    if (page === "Users") return saveUser();
     if (!f.name?.trim()) return alert("Enter a name");
     if (page === "Courses" && +f.discount > +f.fees)
       return alert("Discount exceeds fees");
@@ -1554,6 +1575,28 @@ export default function App() {
     );
   }
   function screen(): ReactNode {
+    if(page==="Password") {
+      if(admin && f.codeNotice) return <CodeNotice code={f.codeNotice} done={()=>go("Password")}/>;
+      if(admin && mode==="generate") return security("generate",user);
+      return <>
+        {security("change",user)}
+        {admin && <div className="recovery-notice">
+          <strong>Offline administrator recovery</strong>
+          <p>{user?.recoveryHash?"A one-time recovery code is active. Replace it if you lost it.":"Generate a code now so you can reset your password offline."}</p>
+          {btn("Generate recovery code",()=>go("Password","generate"))}
+        </div>}
+      </>;
+    }
+    if(page==="Users" && admin && mode==="reset") return security("reset",find("Users",f.target));
+    if(page==="Users" && admin && mode==="deleteUser") {
+      const target=find("Users",f.target);
+      if(!target || target.id===uid)return null;
+      return form(<>{field("approval","Administrator password","password")}<p>Delete account {target.login}?</p></>,"Delete account",async()=>{
+        if(await digest(f.approval,user!.salt)!==user!.hash)return alert("Incorrect administrator password.");
+        commit({Users:users.filter(u=>u.id!==target.id)},()=>go("Users"),{},undefined,
+          {action:"manage",actor:uid,target:target.id,secret:f.approval});
+      });
+    }
     if(historyOpen && currentHistory?.error)return <p role="alert">Unable to load attendance. {currentHistory.error}</p>;
     if(historyOpen && !currentHistory && !directory && page!=="Attendance")return <p>Loading attendance...</p>;
     if(mode==="correct" && admin && selected && !selected.cancel){
@@ -1625,12 +1668,12 @@ export default function App() {
       return <SalesReport uid={compact?uid:undefined} receiptRows={data.tables.Receipts} today={today} academy={company.name} receipts={ledger}
         history={rows("BalanceHistory")} sales={rows("Sales")} expenses={rows("Expenses")}
         members={members} enquiries={enquiries} status={status} due={due} />;
-    if (page === "Salary rates" && admin)
+    if (page === "OT & incentive rates" && admin)
       return form(<>
         {field("otRate","Rate per OT unit (₹)","number",false,{max:10000000})}
         {field("incentiveRate","Rate per incentive (₹)","number",false,{max:10000000})}
         <p className="form-section">Rates are saved with the first payment for each staff member and salary month. Later installments keep those rates.</p>
-      </>, "Save salary rates", ()=>{
+      </>, "Save OT & incentive rates", ()=>{
         commit({Company:put("Company",{...company,otRate:Number(f.otRate),incentiveRate:Number(f.incentiveRate)})},
           ()=>go("Expenses","payroll"));
       });
@@ -1701,6 +1744,13 @@ export default function App() {
       const [task,list,headers,cells]=tasks.find(([name])=>name===f.desk) || tasks.find(([,rs])=>rs.length) || tasks[0];
       return (
         <>
+          {admin && !user?.recoveryHash && <div className="recovery-notice" role="status">
+            <strong>Set up password recovery</strong>
+            <p>Go to <b>Change password</b> and select <b>Generate recovery code</b>.
+              Save the code somewhere private so you can reset your password offline.
+              You can keep your current password.</p>
+            {btn("Go to Change password",()=>navigate("Password"),true)}
+          </div>}
           {admin && backupWarning && <p role="alert">Check your backups. The automatic backup or folder check failed. {btn("Review backups",()=>go("Backup & Restore"))}</p>}
           <div className="overview-day">
             <div><strong>Today at the academy</strong>
@@ -1997,11 +2047,12 @@ export default function App() {
                   btn("Convert", () => convert(r))}
                 {(admin || page === "Enquiries") &&
                   btn("Edit", () => edit(page, r))}
+                {admin && page==="Users" && r.role==="User" && btn("Reset password",()=>go("Users","reset",{target:r.id}))}
                 {admin && (page==="Members" ? <>
                   {btn(r.inactive?"Reactivate":"Deactivate",()=>toggleMember(r))}
                   <button type="button" className="danger" disabled={busy}
                     onClick={()=>go("Members","delete",{mid:r.id})}>Permanently delete</button>
-                </> : btn("Delete", () => remove(r)))}
+                </> : page==="Users" ? r.id!==uid && btn("Delete",()=>go("Users","deleteUser",{target:r.id})) : btn("Delete", () => remove(r)))}
               </>,
             ],
           )}
@@ -2454,10 +2505,12 @@ export default function App() {
     if ((page==="Instructor report" && p==="Slot overview") || (page==="Slot overview" && p==="Instructor report")) {
       go(p,"",{day:f.day}); H(filter); return;
     }
-    if (p === "Salary rates" && admin) go(p,"form",salaryRates);
+    if (p === "OT & incentive rates" && admin) go(p,"form",salaryRates);
     else if (p === "GST settings" && admin) go(p, "form", { gst: company.gst });
-    else if (p === "Company" && admin) go(p, "form", { ...company, gstin });
-    else if (p === "Password") edit(p);
+    else if (p === "Company" && admin) go(p, "form", {
+      ...company, gstin, address: company.address ?? companyDefaults.address,
+    });
+    else if (p === "Password") go(p);
     else if (p === "Enrollment") enroll();
     else
       go(
@@ -2497,7 +2550,7 @@ export default function App() {
             "Password",
             "Backup & Restore",
           ],
-          ["Academy settings", "Days", "Timings", "Ratings", "GST settings", "Salary rates", "WhatsApp settings", "WhatsApp templates"],
+          ["Academy settings", "Days", "Timings", "Ratings", "GST settings", "OT & incentive rates", "WhatsApp settings", "WhatsApp templates"],
         ]
       : []),
   ];
@@ -2532,6 +2585,7 @@ export default function App() {
           </div>
           <span>
             {user!.name} · {user.role}{" "}
+            {!admin && btn("Change password",()=>go("Password"))}
             {btn("Sign out", () => {
               login("");
               go("Overview");

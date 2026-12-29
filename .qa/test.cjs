@@ -112,6 +112,7 @@ const { chromium } = require("playwright-core");
       await fill("Contact number", "+91 98765 43210");
       await fill("Password", "testdemo");
       await fill("Confirm", "testdemo");
+      await fill("Administrator password", "testdemo");
       await click("Save");
       await p.getByRole("cell", { name: login, exact: true }).waitFor();
       const columns = await p.locator("thead th").allTextContents();
@@ -123,6 +124,8 @@ const { chromium } = require("playwright-core");
       if (remove) {
         const row = p.getByRole("row").filter({hasText:login});
         await row.getByRole("button", {name:"Delete", exact:true}).click();
+        await fill("Administrator password", "testdemo");
+        await click("Delete account");
         await row.waitFor({state:"detached"});
       }
     }
@@ -171,12 +174,12 @@ const { chromium } = require("playwright-core");
     await fill("Amount paid","5000");
     await click("Save payment");
     await p.getByText("Partly paid",{exact:true}).waitFor();
-    await click("Salary rates");
+    await click("OT & incentive rates");
     if(await p.getByLabel("Rate per OT").inputValue()!=="100" ||
       await p.getByLabel("Rate per incentive").inputValue()!=="200") throw Error("Wrong payroll defaults");
     await fill("Rate per OT","125");
     await fill("Rate per incentive","250");
-    await click("Save salary rates");
+    await click("Save OT & incentive rates");
     await click("Record payment");
     await p.getByLabel(/OT units.*100/).waitFor();
     await p.getByLabel(/Incentives.*200/).waitFor();
@@ -204,7 +207,7 @@ const { chromium } = require("playwright-core");
     await click("Sign in");
     await click("Expenses");
     await p.getByText("₹16,900",{exact:true}).waitFor();
-    await click("Salary rates");
+    await click("OT & incentive rates");
     if(await p.getByLabel("Rate per OT").inputValue()!=="125" ||
       await p.getByLabel("Rate per incentive").inputValue()!=="250") throw Error("Rates did not persist");
     await click("Expenses");
@@ -611,7 +614,7 @@ const { chromium } = require("playwright-core");
       };
       if (admin) {
         expected.Administration = ["Company profile", "Add Course Name", "Staff registration", "User registration", "Change password", "Backup & Restore"];
-        expected["Academy settings"] = ["Instructor days", "Instructor timings", "Ratings", "GST settings", "Salary rates", "WhatsApp settings", "WhatsApp templates"];
+        expected["Academy settings"] = ["Instructor days", "Instructor timings", "Ratings", "GST settings", "OT & incentive rates", "WhatsApp settings", "WhatsApp templates"];
       }
       const actual = await p.locator("aside small").evaluateAll(labels =>
         Object.fromEntries(labels.map(label => [label.textContent,

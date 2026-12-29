@@ -26,7 +26,7 @@ export default function Backups({uid,version,busy,setBusy,onSuccess}:{
     try{
       const result=await invoke<Result>("manage_backups",{action,uid,password:action==="list"?"":password,value,expected:version});
       if(result.safety){
-        alert("Restore complete. Safety copy saved to "+result.safety+". Sign in with an account from the backup. Review WhatsApp settings before enabling automatic messages.");
+        alert("Restore complete. Safety copy saved to "+result.safety+". Sign in with a password from the backup and generate a new administrator recovery code. Review WhatsApp settings before enabling automatic messages.");
         window.location.reload();
         return;
       }

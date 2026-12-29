@@ -224,6 +224,11 @@ async fn write(
         return Err("Workspace changed. Reopen the app.".into());
     }
     let partial=old.is_some() && changes["_partial"]==true;
+    if old.is_some() {
+        if let Some(users) = changes.get("Users") {
+            crate::accounts::authorize(&mut tx, users, &changes["_accountProof"]).await?;
+        }
+    }
     if partial && changes.get("Attendance").is_some(){return Err("Use individual visit commands".into());}
     let mut packages = Vec::<String>::new();
     if let Some(receipts) = changes.get("Receipts").filter(|_| old.is_some()) {

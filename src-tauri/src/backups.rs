@@ -220,7 +220,9 @@ async fn restore(
         "Services",
         "BalanceHistory"
     );
-    sqlx::raw_sql("DROP TRIGGER IF EXISTS only_automatic_messages;
+    // A restore must never reactivate a previously consumed recovery code.
+    sqlx::raw_sql("UPDATE Users SET payload=json_remove(payload,'$.recoverySalt','$.recoveryHash');
+        DROP TRIGGER IF EXISTS only_automatic_messages;
         INSERT INTO outbox SELECT * FROM saved.outbox;
         UPDATE outbox SET state='skipped',result='Paused after restore' WHERE state IN ('queued','retry','sending','unknown','failed');")
         .execute(&mut *tx).await.map_err(err)?;
