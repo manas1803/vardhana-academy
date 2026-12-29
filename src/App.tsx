@@ -1423,18 +1423,19 @@ export default function App() {
       return 60*(match[3]?hour%12+(match[3].toLowerCase()==="pm"?12:0):hour)+Number(match[2]);
     }
     const slots=[...groups.values()].sort((a,b)=>minutes(a.id)-minutes(b.id));
-    const peak=Math.max(1,...slots.map(t=>t.assigned.size));
+    const busyFrom = 21;
+    const moderateFrom = 10;
     return <>
       <h2>{weekday} &middot; {shortDate(day)}</h2>
-      <p>{slots.some(t=>t.assigned.size)
-        ? "Busy starts at "+(Math.floor(peak*0.66)+1)+" scheduled "+(peak===1?"member":"members")+" for this view (over 66% of the highest slot count)."
-        : "No members scheduled for this view."} Repeat scans count as separate check-ins.</p>
+      <p>Scheduled members per slot &middot; Empty 0 &middot; Light 1&ndash;{moderateFrom-1} &middot; Moderate {moderateFrom}&ndash;{busyFrom-1} &middot; Busy {busyFrom}+</p>
+      <p>{!slots.some(t=>t.assigned.size) && "No members scheduled for this view. "}Repeat scans count as separate check-ins.</p>
       {!!unknown && <p>{unknown} enrollments excluded because their weekdays are unknown.</p>}
       <PagedTable headers={["Time slot","Scheduled members","Members present","Check-ins","Instructors"]} rows={slots}
         cells={t=>[t.id,t.assigned.size,t.present.size,t.visits,[...t.coaches].join(", ")]}
         cards={t=>{
-          const ratio=t.assigned.size/peak;
-          const level=!ratio?"Empty":ratio<=0.33?"Light":ratio<=0.66?"Moderate":"Busy";
+          const count = t.assigned.size;
+          const level = count >= busyFrom ? "Busy" : count >= moderateFrom ? "Moderate" : count > 0 ? "Light" : "Empty";
+          const ratio = Math.min(count / busyFrom, 1);
           return <div className="slot-face" data-level={level}>
             <strong>{t.id}</strong>
             <div><b>{t.assigned.size}</b> scheduled <small>{level}</small></div>
