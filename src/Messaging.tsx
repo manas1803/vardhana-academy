@@ -5,9 +5,10 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 
 type Settings = Record<string, string | boolean>;
 type Entry = {id:number; created:string; channel:string; kind:string; receipt:string; last:string; state:string; result:string};
-type Report = {settings:Settings; locked:boolean; log:Entry[]};
-const defaults = { version:"v23.0", language:"en", staff:"academy_staff", enquiry:"academy_enquiry", low:"academy_low", finished:"academy_finished" };
-export default function Messaging({onMode}:{onMode:(v:{wa:boolean})=>void}) {
+type Report = {initial:boolean; settings:Settings; locked:boolean; log:Entry[]};
+const defaults = { welcome:"academy_welcome", expiring:"academy_expiring", last_day:"academy_last_day", version:"v23.0", language:"en", staff:"academy_staff", enquiry:"academy_enquiry", low:"academy_low", finished:"academy_finished" };
+export default function Messaging({uid,onMode}:{uid:string;onMode:(v:{wa:boolean})=>void}) {
+  const [password, authorize] = useState("");
   const [draft, set] = useState<Settings>(defaults);
   const [report, show] = useState<Report>();
   const [notice, inform] = useState("");
@@ -21,14 +22,14 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean})=>void}) {
     try {
       if (action === "check_sender") {
         inform("");
-        setSender(await invoke<string>("messaging", {action, params}));
+        setSender(await invoke<string>("messaging", {action, params, uid, password}));
         return;
       }
-      const res = await invoke<Report>("messaging", {action, params});
+      const res = await invoke<Report>("messaging", {action, params, uid, password:action==="status" ? undefined : password});
       show(res);
       if (init || action === "save") {
         set({...defaults,...res.settings});
-        choose(!!(res.settings.wa));
+        choose(res.initial || !!res.settings.wa);
         onMode({wa:!!res.settings.wa});
       }
       if (action === "save") inform(res.settings.wa
@@ -36,7 +37,7 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean})=>void}) {
         : "Free mode saved. Staff review and send WhatsApp messages manually.");
       else if (action !== "status") inform("Queue updated.");
     } catch (e) { inform(String(e)); }
-    finally { if (action !== "status") wait(false); }
+    finally { if (action !== "status") { wait(false); authorize(""); } }
   }
   useEffect(() => {
     void run("status",null,true);
@@ -61,15 +62,16 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean})=>void}) {
           void run("save",{...report?.settings,wa:false});
           return;
         }
-        if (!report?.settings.wa && !confirm("Send WhatsApp messages to new staff, enquirers and members at low and zero sessions? Provider charges may apply.")) return;
+        if (!report?.settings.wa && !confirm("Enable registration, enquiry, package expiry, staff QR and session messages? Existing active packages within four days of expiry are included. Provider charges may apply.")) return;
         void run("save",{...draft,wa:true});
       }}>
         <div className="wa-heading">
           <div><strong>Automatic WhatsApp messages</strong>
-          <p>{report ? report.settings.wa ? "Currently on - Meta WhatsApp Cloud API" : "Currently off - Manual sharing" : "Loading settings..."}</p></div>
+          <p>{report ? report.settings.wa ? "Currently on - Meta WhatsApp Cloud API" : report.initial ? "Automatic by default. Complete sender setup to start delivery." : "Currently off - Manual sharing" : "Loading settings..."}</p></div>
           <button type="button" role="switch" aria-label="Automatic WhatsApp messages" aria-checked={automatic}
             disabled={!report || busy} onClick={()=>{choose(!automatic); inform("");}}>{automatic?"On":"Off"}</button>
         </div>
+        <label>Administrator password for settings and queue actions<input type="password" autoComplete="current-password" value={password} onChange={e=>authorize(e.target.value)}/></label>
         {!automatic ? <p>Staff can open WhatsApp drafts and attach documents manually. Automatic session alerts are off in manual mode.</p> : <>
         <h3>Business sender</h3>
         <p>Use the phone number ID from Meta and the access token for the academy. No WhatsApp password is needed.</p>
@@ -87,6 +89,9 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean})=>void}) {
         <h3>Automatic messages</h3>
         <p>Enter approved template names. Confirm recipients have agreed to receive messages. Keep the app open and online.</p>
         <div className="fields">
+          {field("welcome","Member registration template")}
+          {field("expiring","1-4 days remaining template")}
+          {field("last_day","Last package day template")}
           {field("staff","Staff QR template")}
           {field("enquiry","Enquiry acknowledgement template")}
           {field("low","Below five sessions template")}
@@ -99,6 +104,7 @@ export default function Messaging({onMode}:{onMode:(v:{wa:boolean})=>void}) {
       <p>Your Windows account protects the token. Leave it blank to keep the saved token.</p>
       <details><summary>Required template variables</summary>
         <p>Staff uses an image header for the QR and two body values in order — name and staff ID. Enquiries use the name only.</p>
+        <p>Registration uses name and MID. Expiry uses name, MID, course and days left once when 1-4 days remain. Last day uses name, MID and course.</p>
         <p>Low sessions uses name, MID, course and remaining sessions. Completion uses name, MID and course. Each milestone is sent once per receipt.</p>
       </details>
     </>}

@@ -953,7 +953,7 @@ export default function App() {
     if (!creating || !member) return {};
     const enquiry = find("Enquiries", member.enquiry);
     return {
-      Members: put("Members", member),
+      Members: put("Members", {...member,welcomeOnRegistration:true}),
       ...(enquiry ? { Enquiries: put("Enquiries", { ...enquiry, mid: member.id }) } : {}),
     };
   }
@@ -1597,7 +1597,7 @@ export default function App() {
       company={company} members={enabledMembers.map(m=>closedMembers.has(m.id)?{...m,snapshotBalance:0}:m)} receipts={receipts} staff={rows("Staff")} enquiries={enquiries}
       today={today} shift={shift} due={due} remaining={remaining} phone={permittedPhone} busy={busy}
       save={(waTemplates,waImages,done)=>commit({Company:put("Company",{...company,waTemplates,waImages})},done)}/>;
-    if (page === "WhatsApp settings" && admin) return <Messaging onMode={setChannels}/>;
+    if (page === "WhatsApp settings" && admin) return <Messaging uid={uid} onMode={setChannels}/>;
     if (page === "Staff attendance") {
       const entries = rows("StaffAttendance").filter(a=>within(a.date) && matchesSearch(a.staffId,a.name,a.role));
       return <>

@@ -98,6 +98,8 @@ pub async fn messaging(
     app: tauri::AppHandle,
     action: String,
     params: Value,
+    uid: Option<String>,
+    password: Option<String>,
 ) -> Result<Value, String> {
     let mut db = open(&path(&app)?).await?;
     if action == "mode" {
@@ -109,8 +111,13 @@ pub async fn messaging(
         .map_err(err)?;
         return Ok(json!({"wa":wa}));
     }
+    if action != "status" {
+        crate::members::verify_admin(&mut db, uid.as_deref().unwrap_or_default(),
+            password.as_deref().unwrap_or_default()).await?;
+    }
     let old = config(&mut db).await;
     let locked = old.is_err();
+    let initial = matches!(&old, Ok(v) if v["wa"].is_null());
     let mut cfg = old.unwrap_or(json!({}));
     let enabled: Vec<String> = sqlx::query_scalar("SELECT channel FROM automatic_channels")
         .fetch_all(&mut db)
@@ -155,6 +162,13 @@ pub async fn messaging(
                 next["token"] = cfg["token"].clone();
             }
             validate(&next)?;
+            if next["wa"] == true {
+                for key in ["welcome", "expiring", "last_day"] {
+                    if s(&next,key).trim().is_empty() {
+                        return Err(format!("Missing {key} template"));
+                    }
+                }
+            }
             let bytes = protect(next.to_string().as_bytes(), true)?;
             use sqlx::Connection;
             let mut tx = db.begin().await.map_err(err)?;
@@ -191,15 +205,15 @@ pub async fn messaging(
     }
     let mut public = json!({"tokenSaved":!s(&cfg,"token").is_empty()});
     for k in [
-        "wa", "number", "version", "language", "staff", "low", "finished", "enquiry",
+        "welcome", "expiring", "last_day", "wa", "number", "version", "language", "staff", "low", "finished", "enquiry",
     ] {
         if !cfg[k].is_null() {
             public[k] = cfg[k].clone();
         }
     }
-    let log:String=sqlx::query_scalar("SELECT json_group_array(json_object('id',id,'created',datetime(created,'unixepoch','+330 minutes'),'channel',channel,'kind',kind,'receipt',receipt,'last',substr(phone,-4),'state',state,'result',result)) FROM (SELECT * FROM outbox WHERE channel='WhatsApp' AND kind IN ('staff','enquiry','low','finished') ORDER BY state IN ('queued','retry','unknown','failed') DESC,id DESC LIMIT 200)").fetch_one(&mut db).await.map_err(err)?;
+    let log:String=sqlx::query_scalar("SELECT json_group_array(json_object('id',id,'created',datetime(created,'unixepoch','+330 minutes'),'channel',channel,'kind',kind,'receipt',receipt,'last',substr(phone,-4),'state',state,'result',result)) FROM (SELECT * FROM outbox WHERE channel='WhatsApp' AND kind IN ('staff','enquiry','low','finished','welcome','expiring','last_day') ORDER BY state IN ('queued','retry','unknown','failed') DESC,id DESC LIMIT 200)").fetch_one(&mut db).await.map_err(err)?;
     Ok(
-        json!({"settings":public,"locked":locked && action!="save","log":serde_json::from_str::<Value>(&log).map_err(err)?}),
+        json!({"initial":initial && action!="save","settings":public,"locked":locked && action!="save","log":serde_json::from_str::<Value>(&log).map_err(err)?}),
     )
 }
 
@@ -271,10 +285,10 @@ fn wa_body(c: &Value, j: &Value, media: Option<&str>) -> Value {
         parts.push(json!({"type":"header","parameters":[{"type":"image","image":{"id":id}}]}))
     }
     let fields: &[&str] = match s(j, "kind") {
-        "staff" => &["name", "mid"],
+        "welcome" | "staff" => &["name", "mid"],
         "enquiry" => &["name"],
-        "low" => &["name", "mid", "course", "remaining"],
-        "finished" => &["name", "mid", "course"],
+        "expiring" | "low" => &["name", "mid", "course", "remaining"],
+        "last_day" | "finished" => &["name", "mid", "course"],
         _ => unreachable!("unsupported message"),
     };
     let params: Vec<_> = fields
@@ -381,12 +395,12 @@ async fn send(client: &Client, c: &Value, j: &Value) -> Outcome {
 async fn claim(db: &mut SqliteConnection) -> Result<Option<Value>, String> {
     let id:Option<i64>=sqlx::query_scalar("UPDATE outbox SET state='sending',attempts=attempts+1,next_attempt=unixepoch()+180 WHERE id=(
  SELECT id FROM outbox WHERE state IN ('queued','retry') AND next_attempt<=unixepoch()
- AND channel='WhatsApp' AND kind IN ('staff','enquiry','low','finished')
+ AND channel='WhatsApp' AND kind IN ('staff','enquiry','low','finished','welcome','expiring','last_day')
  AND EXISTS(SELECT 1 FROM automatic_channels WHERE channel='WhatsApp')
  ORDER BY id LIMIT 1) RETURNING id")
  .fetch_optional(&mut *db).await.map_err(err)?;
     let Some(id) = id else { return Ok(None) };
-    let row:Option<String>=sqlx::query_scalar("SELECT json_object('id',id,'mid',mid,'name',name,'phone',phone,'receipt',receipt,'course',course,'remaining',remaining,'kind',kind,'attempts',attempts,'skip',skip) FROM message_context WHERE id=?")
+    let row:Option<String>=sqlx::query_scalar("SELECT json_object('id',id,'mid',mid,'name',name,'phone',phone,'receipt',receipt,'course',course,'remaining',remaining,'kind',kind,'attempts',attempts,'skip',skip) FROM delivery_context WHERE id=?")
  .bind(id).fetch_optional(&mut *db).await.map_err(err)?;
     Ok(Some(match row {
         Some(text) => serde_json::from_str(&text).map_err(err)?,
@@ -404,7 +418,7 @@ async fn finish(db: &mut SqliteConnection, j: &Value, outcome: Outcome) -> Resul
         sqlx::query("UPDATE outbox SET
             state=CASE WHEN ctx.skip IS NULL THEN 'queued' ELSE 'skipped' END,
             result=ctx.skip,next_attempt=0,attempts=max(0,outbox.attempts-1)
-            FROM message_context ctx WHERE outbox.id=ctx.id AND outbox.id=? AND outbox.state='sending'")
+            FROM delivery_context ctx WHERE outbox.id=ctx.id AND outbox.id=? AND outbox.state='sending'")
             .bind(j["id"].as_i64()).execute(db).await.map_err(err)?;
         return Ok(());
     }
@@ -419,8 +433,15 @@ async fn finish(db: &mut SqliteConnection, j: &Value, outcome: Outcome) -> Resul
 }
 async fn skip_outdated(db: &mut SqliteConnection) -> Result<(), String> {
     sqlx::query("UPDATE outbox SET state='skipped', result=ctx.skip
-        FROM message_context ctx WHERE outbox.id=ctx.id
+        FROM delivery_context ctx WHERE outbox.id=ctx.id
         AND outbox.state IN ('queued','retry') AND ctx.skip IS NOT NULL")
+        .execute(db).await.map_err(err)?;
+    Ok(())
+}
+
+async fn schedule_packages(db: &mut SqliteConnection) -> Result<(), String> {
+    sqlx::query("INSERT OR IGNORE INTO outbox(kind,channel,receipt,phone,event)
+        SELECT kind,'WhatsApp',receipt,phone,event FROM package_alerts")
         .execute(db).await.map_err(err)?;
     Ok(())
 }
@@ -434,6 +455,10 @@ async fn tick(db: &mut SqliteConnection, client: &Client) -> Result<(), String> 
         return Ok(());
     }
     sqlx::query("UPDATE outbox SET state='unknown',result='Interrupted. Check provider before retrying' WHERE state='sending' AND next_attempt<unixepoch()").execute(&mut *db).await.map_err(err)?;
+    let settings = config(db).await?;
+    if settings["wa"] == true && !s(&settings,"expiring").is_empty() && !s(&settings,"last_day").is_empty() {
+        schedule_packages(db).await?;
+    }
     skip_outdated(db).await?;
     for _ in 0..20 {
         let cfg = config(db).await?;
@@ -447,7 +472,11 @@ async fn tick(db: &mut SqliteConnection, client: &Client) -> Result<(), String> 
         let outcome = if let Some(reason) = j["skip"].as_str() {
             Err(("skipped", reason.to_string()))
         } else {
-            send(client, &cfg, &j).await
+            if s(&cfg,s(&j,"kind")).is_empty() {
+                Err(("failed", "Configure the approved template in WhatsApp settings".into()))
+            } else {
+                send(client, &cfg, &j).await
+            }
         };
         finish(db, &j, outcome).await?;
     }
@@ -561,6 +590,36 @@ mod tests {
                 insert(&mut db,&row).await;
                 assert_eq!(state(&mut db).await,"skipped","{kind} at {left}");
             }
+        });
+    }
+
+    #[test]
+    fn registration_and_package_days() {
+        tauri::async_runtime::block_on(async {
+            let mut db = open(std::path::Path::new(":memory:")).await.unwrap();
+            sqlx::raw_sql(r#"
+                INSERT INTO automatic_channels VALUES('WhatsApp');
+                INSERT INTO Members(payload) VALUES('{"id":"1000","name":"Test","phone":"+919876543210","welcomeOnRegistration":true}');
+                INSERT INTO Courses(payload) VALUES('{"id":"1","name":"Swim"}');
+                INSERT INTO Receipts(payload) VALUES(json_object('id','42','mid','1000','course','1','sessions',6,
+                    'start','2020-01-01','end',date('now','localtime','+5 days')));
+            "#).execute(&mut db).await.unwrap();
+            assert_eq!(claim(&mut db).await.unwrap().unwrap()["kind"], "welcome");
+            for days in [5,4,4,0,-1] {
+                sqlx::query("UPDATE Receipts SET payload=json_set(payload,'$.end',date('now','localtime',?))")
+                    .bind(format!("{days} days")).execute(&mut db).await.unwrap();
+                schedule_packages(&mut db).await.unwrap();
+                schedule_packages(&mut db).await.unwrap();
+                let job = claim(&mut db).await.unwrap();
+                if let Some(j) = job {
+                    assert_eq!(j["remaining"], days);
+                    assert_eq!(j["kind"], if days == 0 { "last_day" } else { "expiring" });
+                    assert!(j["skip"].is_null());
+                } else {
+                    assert!(days == 5 || days == -1 || days == 4);
+                }
+            }
+            assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM outbox").fetch_one(&mut db).await.unwrap(),3);
         });
     }
 

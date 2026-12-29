@@ -27,6 +27,24 @@ CREATE TABLE IF NOT EXISTS StaffAttendance (
  id TEXT GENERATED ALWAYS AS (json_extract(payload,'$.id')) VIRTUAL UNIQUE NOT NULL
 );
 CREATE TABLE IF NOT EXISTS automatic_channels(channel TEXT PRIMARY KEY CHECK(channel='WhatsApp'));
+CREATE TRIGGER IF NOT EXISTS member_welcome AFTER INSERT ON Members
+WHEN NEW.payload->>'welcomeOnRegistration'=1 AND length(NEW.phone)=13
+ AND NEW.phone GLOB '+91*' AND substr(NEW.phone,4) NOT GLOB '*[^0-9]*'
+BEGIN
+ INSERT OR IGNORE INTO outbox(kind,channel,receipt,phone,event)
+ VALUES('welcome','WhatsApp','MB:'||NEW.id,NEW.phone,NEW.id);
+END;
+
+CREATE VIEW IF NOT EXISTS package_alerts AS
+ SELECT r.id AS receipt,r.mid,m.name,m.phone,c.name AS course,r.end AS event,
+ CAST(julianday(r.end)-julianday(date('now','localtime')) AS INTEGER) AS remaining,
+ CASE WHEN r.end=date('now','localtime') THEN 'last_day' ELSE 'expiring' END AS kind
+ FROM Receipts r JOIN Members m ON m.id=r.mid JOIN Courses c ON c.id=r.course
+ WHERE r.end BETWEEN date('now','localtime') AND date('now','localtime','+4 days')
+ AND r.start<=date('now','localtime') AND NOT coalesce(r.payload->>'cancel',0)
+ AND NOT coalesce(m.payload->>'inactive',0) AND length(m.phone)=13
+ AND m.phone GLOB '+91*' AND substr(m.phone,4) NOT GLOB '*[^0-9]*'
+ AND r.sessions>(SELECT count(*) FROM Attendance a WHERE a.receipt=r.id);
 CREATE TRIGGER IF NOT EXISTS only_automatic_messages BEFORE INSERT ON outbox
 WHEN NOT EXISTS (SELECT 1 FROM automatic_channels WHERE channel=NEW.channel)
 BEGIN SELECT RAISE(IGNORE); END;
@@ -110,3 +128,15 @@ CREATE VIEW IF NOT EXISTS message_context AS
  SELECT o.id,o.kind,o.phone,o.attempts,o.receipt,NULL,e.name,NULL,NULL,
  CASE WHEN e.phone IS NOT o.phone THEN 'Enquiry contact changed' END
  FROM outbox o JOIN Enquiries e ON e.id=o.event WHERE o.kind='enquiry';
+
+CREATE VIEW IF NOT EXISTS delivery_context AS
+ SELECT * FROM message_context
+ UNION ALL
+ SELECT o.id,o.kind,o.phone,o.attempts,o.receipt,m.id,m.name,NULL,NULL,
+ CASE WHEN m.phone IS NOT o.phone OR m.payload->>'inactive' THEN 'Member or contact changed' END
+ FROM outbox o JOIN Members m ON m.id=o.event WHERE o.kind='welcome'
+ UNION ALL
+ SELECT o.id,o.kind,o.phone,o.attempts,o.receipt,p.mid,p.name,p.course,p.remaining,
+ CASE WHEN p.receipt IS NULL THEN 'Package reminder outdated' END
+ FROM outbox o LEFT JOIN package_alerts p ON p.receipt=o.receipt AND p.event=o.event
+ AND p.kind=o.kind AND p.phone=o.phone WHERE o.kind IN ('expiring','last_day');
