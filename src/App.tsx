@@ -1915,17 +1915,11 @@ export default function App() {
             {f.cardNote && <p role="status">{f.cardNote}</p>}
             {btn("Close card",()=>F({}))}</div>
           </div>}
-          {(admin || ["Members", "Enquiries"].includes(page)) &&
-            btn(
-              page === "Members"
-                ? "Add member"
-                : page === "Enquiries"
-                  ? "Add enquiry"
-                  : "New",
-              () => edit(page),
-              true,
-            )}
-          {search}
+          {page !== "Enquiries" && <>
+            {(admin || page === "Members") &&
+              btn(page === "Members" ? "Add member" : "New", () => edit(page), true)}
+            {search}
+          </>}
           {page==="Members" && admin && <>
             <label className="member-filter">Member status
               <select value={filter} onChange={e=>H(e.target.value)}>
@@ -1937,19 +1931,20 @@ export default function App() {
             {f.notice && <p role="status">{f.notice}</p>}
           </>}
           {page === "Enquiries" && (
-            <>
-              <select value={filter} onChange={(e) => H(e.target.value)}>
-                <option value="date">Enquiry date</option>
-                <option value="follow">Next follow-up</option>
-              </select>
-              {field(
-                "stage",
-                "Enquiry status",
-                ["Open", "Due", "Converted"],
-                true,
-              )}
-              {range}
-            </>
+            <div className="enquiry-toolbar">
+              <div className="enquiry-filters" role="group" aria-label="Enquiry filters">
+                <label>Search{search}</label>
+                <label>Filter by
+                  <select value={filter || "date"} onChange={(e) => H(e.target.value)}>
+                    <option value="date">Enquiry date</option>
+                    <option value="follow">Next follow-up</option>
+                  </select>
+                </label>
+                {field("stage", "Enquiry status", ["Open", "Due", "Converted"], true)}
+                {range}
+              </div>
+              {btn("Add enquiry", () => edit(page), true)}
+            </div>
           )}
           {grid(
             ["ID", "Name", ...(page === "Members" ? ["End date", "Balance", "Status"] : []), ...keys, ...(photos?["Photo"]:[]), "Actions"].join("|"),
