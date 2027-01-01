@@ -139,11 +139,14 @@ const initial: DB = {
     ],
   },
 };
-function localDay() {
+function localDateTime() {
   const d = new Date();
   return new Date(+d - d.getTimezoneOffset() * 60000)
     .toISOString()
-    .slice(0, 10);
+    .slice(0, 16);
+}
+function localDay() {
+  return localDateTime().slice(0, 10);
 }
 function shift(day: string, n: number) {
   const d = new Date(day);
@@ -574,7 +577,7 @@ export default function App() {
     address = field("address", "Address", "area", true),
     date = field("date", "Date", "date", false, { max: today }),
     photo = field("photo", "Photo", "photo", true),
-    gender = field("gender", "Gender", ["Female", "Male", "Other"], true);
+    gender = field("gender", "Gender", ["Female", "Male", "Other"]);
   const registration = setup || (!!user && page === "Users");
   const role = setup ? "Admin" : f.role;
   const prior = registration && f.id ? find("Users", f.id) : undefined;
@@ -779,7 +782,11 @@ export default function App() {
         rows("Ratings").map((r) => r.name),
       ),
       field("follow", "Next follow-up", "date", true),
-      field("appointment","Appointment","datetime-local",true),
+      field("appointment", "Appointment", "datetime-local", true, {
+        readOnly: true,
+        value: f.id ? (f.appointment ?? "") : localDateTime(),
+        title: "Recorded automatically when the enquiry is saved",
+      }),
       field("comment", "Comment", "area", true),
       f.id && field("note", "Add follow-up note", "area", true),
       f.history?.length > 0 && (
@@ -890,7 +897,10 @@ export default function App() {
       {
         [page]: put(page, {
           ...f,
-          ...(page==="Enquiries" ? {acknowledge: !f.id} : {}),
+          ...(page==="Enquiries" ? {
+            acknowledge: !f.id,
+            appointment: f.id ? f.appointment : localDateTime(),
+          } : {}),
           executive: f.executive || user!.name,
           ...(page === "Enquiries" && f.note?.trim()
             ? {
