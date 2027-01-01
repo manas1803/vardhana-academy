@@ -510,3 +510,14 @@
 @media print { .recovery-notice,.account-security {display:none} }
 .app-credits {margin:20px 0 8px;text-align:center;color:#516879;font-size:12px}
 @media print { .app-credits {display:none} }
+
+@media screen {
+  .paper .receipt-term { line-height: 1.5; }
+  .paper .receipt-term + .receipt-term { margin-top: 10px; }
+  .paper .receipt-term:last-child { padding-bottom: 20px; }
+}
+
+.receipt-print { width:min(1080px,94vw); border:none; border-radius:14px; color:inherit; padding:16px; }
+.receipt-print::backdrop { background:#132b4477; }
+.receipt-print .bar { justify-content:space-between; margin:0 0 12px; }
+.receipt-print iframe { display:block; width:100%; height:72vh; border:none; }

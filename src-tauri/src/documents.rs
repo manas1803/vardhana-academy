@@ -20,6 +20,7 @@ pub async fn save_excel(app: tauri::AppHandle, file_name: String, encoded: Strin
 }
 
 fn save_pair(
+    member_id: &str, member_name: &str,
     root: &Path,
     names: &[String; 2],
     contents: &[String; 2],
@@ -39,34 +40,43 @@ fn save_pair(
             return Err("Invalid PDF data".into());
         }
     }
-    let mut folder = root.join("Vardhana documents");
-    for n in 1..=1000 {
-        match std::fs::create_dir(&folder) {
-            Ok(()) => {
-                let paths = [folder.join(&names[0]), folder.join(&names[1])];
-                let mut created = 0;
-                let result: Result<(), String> = (|| {
-                    for (data, path) in contents.iter().zip(&paths) {
-                        let bytes = STANDARD.decode(data).map_err(|e| e.to_string())?;
-                        let mut f = std::fs::File::create_new(path).map_err(|e| e.to_string())?;
-                        created += 1;
-                        f.write_all(&bytes).map_err(|e| e.to_string())?;
-                    }
-                    Ok(())
-                })();
-                if let Err(error) = result {
-                    for p in &paths[..created] {
-                        let _ = std::fs::remove_file(p);
-                    }
-                    let _ = std::fs::remove_dir(&folder);
-                    return Err(error);
+    if member_id.is_empty() || member_id.len() > 48 || !member_id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+        return Err("Invalid member ID".into());
+    }
+    let clean = member_name.replace(|c: char| c.is_control() || r#"/\:<>"|?*"#.contains(c), " ");
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let clean = clean.chars().take(80).collect::<String>();
+    let clean = clean.trim_matches([' ', '.']);
+    let folder = root.join("vardhana_academy_smart_card")
+        .join(format!("{member_id} - {}", if clean.is_empty() { "Member" } else { clean }));
+    let decode = |data: &str| STANDARD.decode(data).map_err(|e|e.to_string());
+    let bytes = [decode(&contents[0])?,decode(&contents[1])?];
+    std::fs::create_dir_all(&folder).map_err(|e|e.to_string())?;
+    for n in 0..1000 {
+        let paths = names.each_ref().map(|name| if n == 0 {
+            folder.join(name)
+        } else {
+            folder.join(format!("{} ({n}).pdf", name.trim_end_matches(".pdf")))
+        });
+        let mut created = 0;
+        let result: std::io::Result<()> = (|| {
+            for (data, path) in bytes.iter().zip(&paths) {
+                let mut f = std::fs::File::create_new(path)?;
+                created += 1;
+                f.write_all(data)?;
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => return Ok(paths),
+            Err(error) => {
+                for p in &paths[..created] {
+                    std::fs::remove_file(p).map_err(|e| e.to_string())?;
                 }
-                return Ok(paths);
+                if error.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(error.to_string());
+                }
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                folder = root.join(format!("Vardhana documents ({n})"))
-            }
-            Err(e) => return Err(e.to_string()),
         }
     }
     Err("Choose a different download location".into())
@@ -125,12 +135,14 @@ fn copy_files(_: &tauri::WebviewWindow, _: &[PathBuf; 2]) -> bool {
 #[tauri::command]
 pub async fn export_documents(
     window: tauri::WebviewWindow,
+    member_id: String,
+    member_name: String,
     names: [String; 2],
     contents: [String; 2],
     copy: bool,
 ) -> Result<serde_json::Value, String> {
     let root = window.path().download_dir().map_err(|e| e.to_string())?;
-    let paths = save_pair(&root, &names, &contents)?;
+    let paths = save_pair(&member_id, &member_name, &root, &names, &contents)?;
     let copied = copy && copy_files(&window, &paths);
     Ok(serde_json::json!({"folder":paths[0].parent(),"copied":copied}))
 }
@@ -150,18 +162,24 @@ mod tests {
             STANDARD.encode(b"%PDF-1.7 receipt"),
             STANDARD.encode(b"%PDF-1.7 card"),
         ];
-        let a = save_pair(&root, &names, &data).unwrap();
-        let b = save_pair(&root, &names, &data).unwrap();
+        let a = save_pair("1234", "Test / Member.", &root, &names, &data).unwrap();
+        let b = save_pair("1234", "Test / Member.", &root, &names, &data).unwrap();
+        let parent = root.join("vardhana_academy_smart_card");
+        let folder = parent.join("1234 - Test Member");
+        assert_eq!(a[0].parent(), Some(folder.as_path()));
+        assert_eq!(b[1].parent(), Some(folder.as_path()));
+        assert!(save_pair("../bad", "Test", &root, &names, &data).is_err());
         assert_ne!(a, b);
         assert_eq!(a[0].file_name().unwrap().to_str(), Some(names[0].as_str()));
         assert_eq!(std::fs::read(&a[1]).unwrap(), b"%PDF-1.7 card");
-        assert!(save_pair(&root, &["../oops.pdf".into(), names[1].clone()], &data).is_err());
+        assert!(save_pair("1234", "Test / Member.", &root, &["../oops.pdf".into(), names[1].clone()], &data).is_err());
         for pair in [a, b] {
             for p in &pair {
                 std::fs::remove_file(p).unwrap();
             }
-            std::fs::remove_dir(pair[0].parent().unwrap()).unwrap();
         }
+        std::fs::remove_dir(folder).unwrap();
+        std::fs::remove_dir(parent).unwrap();
         std::fs::remove_dir(root).unwrap();
     }
 }

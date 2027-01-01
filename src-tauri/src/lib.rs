@@ -30,6 +30,7 @@ pub fn run() {
             receipts::delete_receipt_entry,
             storage::save_local,
             messaging::messaging,
+            messaging::registration_qr,
             messaging::save_qr
         ])
         .setup(|app| {

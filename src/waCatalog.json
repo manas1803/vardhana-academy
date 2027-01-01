@@ -1,0 +1,64 @@
+{
+  "welcome": [
+    "Member Registration",
+    "Welcome to {academy}, {name}! We're very happy to have you with us. Please scan the QR code on your membership card each time you come in for a session."
+  ],
+  "enquiry": [
+    "Member Enquiry",
+    "Hello {name}, thank you for enquiring with {academy}. Please reply here with any questions about our swimming classes."
+  ],
+  "follow": [
+    "Enquiry follow-up",
+    "Hi {name}, would you like help choosing a swimming class at {academy}?"
+  ],
+  "trial": [
+    "Trial",
+    "Hi {name}, would you like to arrange a trial swim at {academy}?"
+  ],
+  "staff": [
+    "Staff Registration",
+    "Welcome to {academy}, {name}. Your staff ID is {id}. Scan your staff QR to mark attendance.",
+    "id"
+  ],
+  "low": [
+    "Below five sessions",
+    "Hello {name}, you have {remaining} sessions left in your {course} package at {academy}.",
+    "remaining course id"
+  ],
+  "dueToday": [
+    "Payment due today",
+    "Hi {name}, your balance of {balance} is due today at {academy}. Please contact reception if you need help.",
+    "balance id"
+  ],
+  "balance": [
+    "Balance reminder",
+    "Hi {name}, your outstanding balance at {academy} is {balance}. Please contact reception for payment options.",
+    "balance id"
+  ],
+  "paid": [
+    "Balance paid",
+    "Hi {name}, thank you for clearing your balance for {course} at {academy}.",
+    "course id"
+  ],
+  "upgrade": [
+    "Upgrade",
+    "Hi {name}, would you like to explore the next swimming level at {academy}?"
+  ],
+  "absent": [
+    "Absent member",
+    "Hi {name}, we miss seeing you at the pool. Let us know if you need help scheduling your next swim."
+  ],
+  "birthday": [
+    "Birthday",
+    "Happy birthday, {name}! Best wishes from everyone at {academy}."
+  ],
+  "anniversary": [
+    "Wedding anniversary",
+    "Happy anniversary, {name}! Warm wishes from {academy}."
+  ],
+  "end0": [
+    "Ends today",
+    "Hi {name}, your {course} membership ends today ({end}). Please contact {academy} to renew.",
+    "course end id"
+  ]
+}

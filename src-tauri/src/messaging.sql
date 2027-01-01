@@ -140,3 +140,23 @@ CREATE VIEW IF NOT EXISTS delivery_context AS
  CASE WHEN p.receipt IS NULL THEN 'Package reminder outdated' END
  FROM outbox o LEFT JOIN package_alerts p ON p.receipt=o.receipt AND p.event=o.event
  AND p.kind=o.kind AND p.phone=o.phone WHERE o.kind IN ('expiring','last_day');
+
+-- Registration PDFs are encrypted for the current Windows account.
+CREATE TABLE IF NOT EXISTS registration_files(
+ job INTEGER PRIMARY KEY REFERENCES outbox(id) ON DELETE CASCADE,
+ enrollment TEXT NOT NULL UNIQUE, docs BLOB NOT NULL, sent INTEGER NOT NULL DEFAULT 0
+);
+CREATE TRIGGER IF NOT EXISTS release_registration_files AFTER UPDATE OF state ON outbox
+WHEN NEW.state IN ('accepted','skipped') AND NEW.kind='welcome'
+BEGIN DELETE FROM registration_files WHERE job=NEW.id; END;
+
+-- Reset the delay if a scan was removed and the threshold is reached again.
+CREATE TRIGGER IF NOT EXISTS reset_milestone_clock AFTER INSERT ON Attendance
+WHEN NEW.receipt IS NOT NULL AND NEW.payload->>'sourceCourse' IS NULL
+ AND NEW.payload->>'sessionsLeft' BETWEEN 0 AND 4
+BEGIN
+ UPDATE outbox SET created=unixepoch()
+ WHERE receipt=NEW.receipt AND event='milestone' AND state IN ('queued','retry')
+ AND kind=CASE WHEN NEW.payload->>'sessionsLeft'=0 THEN 'finished' ELSE 'low' END
+ AND (NEW.payload->>'sessionsLeft' IN (0,4) OR NEW.payload->>'sessionsLeft'=(SELECT sessions-1 FROM Receipts WHERE id=NEW.receipt));
+END;

@@ -183,7 +183,7 @@ pub async fn save_local(
     changes: Value,
     expected: i64,
 ) -> Result<(), String> {
-    let notify = ["Attendance","Staff","Enquiries"].iter().any(|k|changes.get(*k).is_some());
+    let notify = ["Attendance","Staff","Enquiries","Members","Receipts"].iter().any(|k|changes.get(*k).is_some());
     write(&mut open(&path(&app)?).await?, meta, changes, expected).await?;
     if notify {
         crate::messaging::WAKE.notify_one();
@@ -312,6 +312,9 @@ async fn write(
     save!("Ratings");
     save!("Services");
     save!("BalanceHistory");
+    if let Some(registration) = changes.get("_registration") {
+        crate::messaging::queue_documents(&mut tx, registration).await?;
+    }
     tx.commit().await.map_err(err)
 }
 

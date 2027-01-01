@@ -14,7 +14,8 @@ import Messaging from "./Messaging";
 import {readDays} from "./ScheduleForm";
 import {QRCodeCanvas} from "qrcode.react";
 import TemplatesEditor, {message as waMessage} from "./TemplatesEditor";
-import WhatsApp, { openChat } from "./WhatsApp";
+import ReceiptDocuments from "./ReceiptDocuments";
+import { base64, openChat } from "./WhatsApp";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { get, update } from "idb-keyval";
@@ -417,6 +418,23 @@ export default function App() {
         const { tables, ...meta } = next;
         const delta:Record<string,unknown>={...changes};
         if(proof) delta._accountProof=proof;
+        const enrollment=changes.Receipts?.[0];
+        if(enrollment && enrollment.id===String(data.receipt) && enrollment.member &&
+           !firstReceipt.has(enrollment.mid) && permittedPhone(enrollment.member) &&
+           (await invoke<{wa:boolean}>("messaging",{action:"mode",params:null})).wa){
+          try {
+            const person={...enrollment.member};
+            if(person.photo?.startsWith("local-photo:"))
+              person.photo=await invoke<string>("member_photo",{mid:enrollment.mid});
+            const {generatePair}=await import("./memberPdfs");
+            const png=await invoke<string>("registration_qr",{mid:enrollment.mid,receipt:enrollment.id});
+            const files=await generatePair({company,member:person,receipt:enrollment,instructor:instructor(enrollment)},png);
+            delta._registration={newMember:creating,mid:enrollment.mid,receipt:enrollment.id,files:await Promise.all(files.map(base64))};
+          } catch(error) {
+            alert("Could not prepare the registration PDFs. Enrollment was not saved. "+String(error));
+            return;
+          }
+        }
         if(compact){
           delta._partial=true;
           for(const k of ["Members","Receipts"])if(changes[k])
@@ -1269,8 +1287,6 @@ export default function App() {
     ].join("\n");
     return (
       <>
-        {!r.cancel &&
-          <WhatsApp greeting={waMessage(company,"welcome",m)} code={qr(r)} key={r.id} member={m} receipt={r} gstin={r.gstin || gstin} company={company} instructor={instructor(r)} phone={permittedPhone(m)} active={channels.wa}/>}
         <div className="paper">
           <img src={company.photo || lightLogo} alt="" />
           <h2>{company.name}</h2>
@@ -1293,10 +1309,12 @@ export default function App() {
             .filter(Boolean)
             .slice(0, 5)
             .map((s: string, i: number) => (
-              <div key={i}>{s}</div>
+              <div className="receipt-term" key={i}>{s}</div>
             ))}
         </div>
-        {btn(r.cancel?"Print record":"Print receipt & QR card", () => window.print(), true)}
+        {r.cancel ? btn("Print record", () => window.print(), true) :
+          <ReceiptDocuments key={r.id} disabled={busy} code={qr(r)} company={company}
+            member={m} receipt={{...r,gstin:r.gstin || gstin}} instructor={instructor(r)}/>}
 
         {btn("All receipts", () => go("Receipts"))}
         {status(r) === "Active" &&
@@ -1650,10 +1668,9 @@ export default function App() {
     }
     if (page === "Backup & Restore" && admin) return <Backups onSuccess={()=>warnBackup(false)} uid={uid} version={data.version} busy={busy} setBusy={S}/>;
     if (page === "WhatsApp templates" && admin) return <TemplatesEditor
-      company={company} members={enabledMembers.map(m=>closedMembers.has(m.id)?{...m,snapshotBalance:0}:m)} receipts={receipts} staff={rows("Staff")} enquiries={enquiries}
-      today={today} shift={shift} due={due} remaining={remaining} phone={permittedPhone} busy={busy}
+      company={company} busy={busy}
       save={(waTemplates,waImages,done)=>commit({Company:put("Company",{...company,waTemplates,waImages})},done)}/>;
-    if (page === "WhatsApp settings" && admin) return <Messaging uid={uid} onMode={setChannels}/>;
+    if (page === "WhatsApp settings" && admin) return <Messaging company={company} uid={uid} onMode={setChannels}/>;
     if (page === "Expenses" && admin)
       return <Expenses initialPayroll={mode==="payroll"} today={today} staff={rows("Staff")} entries={rows("Expenses")}
         staffKey={staffCode} rates={salaryRates} busy={busy} save={(entry,done)=>{
@@ -2330,9 +2347,9 @@ export default function App() {
                 a.slot || r?.slot, r ? remaining(r) : a.remaining, sessions,
                 r?.id || "Unlinked",
                 ...(!channels.wa ? [r && !r.cancel && a.milestone && remaining(r)===a.sessionsLeft &&
-                  permittedPhone(person(r)) && btn(a.sessionsLeft ? "Low sessions" : "Completed",()=>
-                    openChat(person(r).phone,waMessage(company,a.sessionsLeft?"low":"finished",
-                      {...person(r),course:r.name,remaining:a.sessionsLeft}),true,company.waImages?.[a.sessionsLeft?"low":"finished"]))] : []),
+                  permittedPhone(person(r)) && btn(a.sessionsLeft ? "Low sessions" : "Ends today",()=>
+                    openChat(person(r).phone,waMessage(company,a.sessionsLeft?"low":"end0",
+                      {...person(r),course:r.name,remaining:a.sessionsLeft,end:a.date}),true,company.waImages?.[a.sessionsLeft?"low":"end0"]))] : []),
                 ...(admin ? [!a.sourceCourse && btn("Delete", () => remove(a))] : []),
               ];
             },

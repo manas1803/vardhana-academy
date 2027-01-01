@@ -217,3 +217,15 @@ export async function generatePair({company:c,member:m,receipt:r,instructor}:Det
     return new File([new Uint8Array(bytes)],names[i],{type:"application/pdf"});
   }));
 }
+
+// Preserve the original page sizes and order for a single print dialog.
+export async function printBundle(files: File[]) {
+  const bundle = await PDFDocument.create();
+  bundle.setTitle("Receipt and QR card");
+  for (const file of files) {
+    const source = await PDFDocument.load(await file.arrayBuffer());
+    const pages = await bundle.copyPages(source, source.getPageIndices());
+    for (const page of pages) bundle.addPage(page);
+  }
+  return new Blob([new Uint8Array(await bundle.save())], {type:"application/pdf"});
+}
